@@ -351,8 +351,8 @@ with the message plist to insert the custom message content."
 
 (defcustom pimacs-chat-keep-input-at-bottom t
   "Whether to keep the input area at the bottom as new chat content is added.
-In graphical buffers using long-line optimizations, suggest a nearby
-window start and let redisplay keep the editing caret visible."
+On graphical displays, use a bounded, fold-aware window-start estimate
+and let redisplay keep the editing caret visible."
   :type 'boolean
   :group 'pimacs)
 
@@ -691,42 +691,71 @@ their changed tail.  Other batches align against their final result."
   (and (window-live-p window) (display-graphic-p (window-frame window))
        (long-line-optimizations-p)))
 
-(defconst pimacs--prompt-window-lookback 2048
-  "Maximum number of characters to scan for a nearby window start.")
+(defconst pimacs--prompt-window-scan-limit 8192
+  "Maximum number of characters to scan in either direction around the caret.")
+
+(defun pimacs--fold-boundary (position backward)
+  (let (boundary)
+    (dolist (ov (overlays-at position))
+      (when (and (overlay-get ov 'pimacs-section-hidden)
+                 ;; Isearch temporarily opens the overlay without deleting it.
+                 (overlay-get ov 'invisible))
+        (let ((edge (if backward (overlay-start ov) (overlay-end ov))))
+          (when (or (not boundary) (if backward (< edge boundary) (> edge boundary)))
+            (setq boundary edge)))))
+    boundary))
+
+(defun pimacs--prompt-window-anchor (caret start lines)
+  (save-match-data
+    (save-excursion
+      (goto-char caret)
+      (let ((remaining pimacs--prompt-window-scan-limit)
+            (steps (+ 64 (* 4 lines)))
+            found)
+        (while (and (> lines 0) (> remaining 0) (> steps 0) (> (point) (point-min)))
+          (cl-decf steps)
+          (let ((from (point)))
+            (if-let* ((fold-start (pimacs--fold-boundary (1- from) t)))
+                (goto-char (max fold-start (point-min)))
+              (let ((limit (max (previous-overlay-change from) (- from remaining))))
+                (if (search-backward "\n" limit t)
+                    (unless (invisible-p (point))
+                      (setq found (1+ (point)))
+                      (cl-decf lines))
+                  (goto-char limit))
+                (cl-decf remaining (- from (point)))))))
+        (let ((anchor (cond ((zerop lines) found)
+                            ((= (point) (point-min)) (point-min))
+                            ;; A partial search must not hide more output.
+                            ((and found (< found start)) found))))
+          ;; The visible newline ending a fold's header may select its body.
+          (when anchor
+            (let ((fold-end (pimacs--fold-boundary anchor nil)))
+              (if (and fold-end (<= fold-end caret) (eq (char-before fold-end) ?\n))
+                  fold-end
+                anchor))))))))
 
 (defun pimacs--hint-prompt-window-start (window)
-  "Suggest a nearby view start for WINDOW without measuring display rows."
   (let ((caret (window-point window))
         (start (window-start window)))
     (when (and (pimacs--position-in-input-p caret)
-               (> caret start)
-               (or (> (- caret start) pimacs--prompt-window-lookback)
-                   ;; Without UPDATE, this only reads the last display's cache.
-                   (when-let* ((end (window-end window)))
-                     (>= caret end))))
+               (<= (- (point-max) caret) pimacs--prompt-window-scan-limit))
       (pimacs--with-phase-metrics recenter
-        (let ((anchor
-               (save-match-data
-                 (save-excursion
-                   (goto-char caret)
-                   (let ((limit (max start (point-min)
-                                     (- caret pimacs--prompt-window-lookback)))
-                         (lines (max 1 (min 24 (- (window-body-height window) 3))))
-                         found)
-                     (while (and (> lines 0) (search-backward "\n" limit t))
-                       (setq found (1+ (point)))
-                       (cl-decf lines))
-                     found)))))
-          (when (and anchor (> anchor start))
-            ;; NOFORCE: if this would hide the caret, redisplay can ignore it.
+        (let* ((below (cl-count ?\n (buffer-substring-no-properties caret (point-max))))
+               ;; Count the caret's own line as well as the rows above it.
+               (lines (1+ (max 0 (- (window-body-height window)
+                                    (max 2 (+ 1 scroll-margin below))))))
+               (anchor (pimacs--prompt-window-anchor caret start lines)))
+          (when (and anchor (/= anchor start))
+            ;; NOFORCE: let redisplay keep point visible if the estimate is off.
             (set-window-start window anchor t)))))))
 
 (defun pimacs--recenter-chat ()
   (when-let* ((window (and pimacs-chat-keep-input-at-bottom
                            (get-buffer-window (current-buffer) t))))
-    ;; Neither pixel measurement nor ordinary recentering bounds the text laid
-    ;; out synchronously.  Use only a view start hint on these buffers.
-    (if (pimacs--native-prompt-follow-p window)
+    ;; Even before Emacs detects the first long line, recenter can lay it out
+    ;; synchronously. Use our bounded walk on graphical displays instead.
+    (if (display-graphic-p (window-frame window))
         (pimacs--hint-prompt-window-start window)
       (pimacs--with-phase-metrics recenter
         (with-selected-window window
@@ -783,9 +812,8 @@ qualifies when the draft tail or widget suffix is clipped."
   "Insert BODY before the prompt, preserving undo and the window view.
 
 If the window is following the tail, recenter onto the prompt after
-BODY, or suggest a nearby window start in graphical buffers using
-long-line optimizations.  If the user is reading scrollback, keep that
-view still.
+BODY (on graphical displays, by estimating a window start).  If the user
+is reading scrollback, keep that view still.
 A visible editing caret also keeps following when the buffer tail is clipped.
 
 Inserts happen before the prompt.  Point often remains in the prompt,

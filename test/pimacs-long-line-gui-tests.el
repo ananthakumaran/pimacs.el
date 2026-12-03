@@ -30,8 +30,7 @@
     (pimacs--recenter-chat)
     (redisplay t)
     (should-not (long-line-optimizations-p))
-    ;; The initial recenter still uses Emacs's normal pixel-aware path. Folding
-    ;; this line then naturally enables the flag; it is not assigned or mocked.
+    ;; Folding this line enables the flag naturally; it is not assigned or mocked.
     (pimacs-section--with-insertion-before pimacs-section--root-section history
       (pimacs--widget-save-excursion
         (let ((section (pimacs-section--create-section 'info pimacs-section--root-section
@@ -75,9 +74,16 @@
   (pimacs-cursor-gui--fixture
    'pimacs-long-line-gui-empty-prompt-stays-attached "" nil
    (lambda (window)
-     (pimacs-long-line-gui--setup window 0)
-     (should (pimacs-long-line-gui--y window))
-     (pimacs-cursor-gui--finish (pimacs-long-line-gui--burst window "" 0)))))
+     (let ((scroll-margin 0))
+       (pimacs-long-line-gui--setup window 0)
+       ;; Simulate a view that has already landed at the prompt, with no
+       ;; transcript above it. Following must bring output back into view.
+       (set-window-start window (line-beginning-position) t)
+       (redisplay t)
+       (should (< (pimacs-long-line-gui--y window) (frame-char-height)))
+       (pimacs-cursor-gui--finish (pimacs-long-line-gui--burst window "" 0))
+       (should (> (pimacs-long-line-gui--y window)
+                  (/ (window-body-height window t) 2)))))))
 
 (ert-deftest pimacs-long-line-gui-draft-caret-positions ()
   (dolist (context '(start middle end boundary tall))
