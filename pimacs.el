@@ -350,7 +350,9 @@ with the message plist to insert the custom message content."
   :group 'pimacs)
 
 (defcustom pimacs-chat-keep-input-at-bottom t
-  "Whether to keep the input area at the bottom as new chat content is added."
+  "Whether to keep the input area at the bottom as new chat content is added.
+In graphical buffers using long-line optimizations, suggest a nearby
+window start and let redisplay keep the editing caret visible."
   :type 'boolean
   :group 'pimacs)
 
@@ -552,13 +554,14 @@ their changed tail.  Other batches align against their final result."
 (defun pimacs--renderer-render (session text streaming)
   (when (pimacs--renderer-session-destroyed session)
     (error "Renderer session is already destroyed"))
-  (if streaming
-      (funcall (pimacs--renderer-session-renderer session)
-               :stream (pimacs--renderer-session-state session) text)
-    (unwind-protect
+  (pimacs--with-phase-metrics (renderer (length text))
+    (if streaming
         (funcall (pimacs--renderer-session-renderer session)
-                 :final (pimacs--renderer-session-state session) text)
-      (pimacs--renderer-destroy session))))
+                 :stream (pimacs--renderer-session-state session) text)
+      (unwind-protect
+          (funcall (pimacs--renderer-session-renderer session)
+                   :final (pimacs--renderer-session-state session) text)
+        (pimacs--renderer-destroy session)))))
 
 (defun pimacs--render-create-content (renderer)
   (make-pimacs--rendered-content
@@ -683,31 +686,52 @@ their changed tail.  Other batches align against their final result."
                      (pimacs--extra-widget-lines)))))
     (if (< row (- (window-body-height window))) 0 row)))
 
+(defun pimacs--native-prompt-follow-p (window)
+  "Non-nil when WINDOW should follow without explicit recentering."
+  (and (window-live-p window) (display-graphic-p (window-frame window))
+       (long-line-optimizations-p)))
+
+(defconst pimacs--prompt-window-lookback 2048
+  "Maximum number of characters to scan for a nearby window start.")
+
+(defun pimacs--hint-prompt-window-start (window)
+  "Suggest a nearby view start for WINDOW without measuring display rows."
+  (let ((caret (window-point window))
+        (start (window-start window)))
+    (when (and (pimacs--position-in-input-p caret)
+               (> caret start)
+               (or (> (- caret start) pimacs--prompt-window-lookback)
+                   ;; Without UPDATE, this only reads the last display's cache.
+                   (when-let* ((end (window-end window)))
+                     (>= caret end))))
+      (pimacs--with-phase-metrics recenter
+        (let ((anchor
+               (save-match-data
+                 (save-excursion
+                   (goto-char caret)
+                   (let ((limit (max start (point-min)
+                                     (- caret pimacs--prompt-window-lookback)))
+                         (lines (max 1 (min 24 (- (window-body-height window) 3))))
+                         found)
+                     (while (and (> lines 0) (search-backward "\n" limit t))
+                       (setq found (1+ (point)))
+                       (cl-decf lines))
+                     found)))))
+          (when (and anchor (> anchor start))
+            ;; NOFORCE: if this would hide the caret, redisplay can ignore it.
+            (set-window-start window anchor t)))))))
+
 (defun pimacs--recenter-chat ()
   (when-let* ((window (and pimacs-chat-keep-input-at-bottom
                            (get-buffer-window (current-buffer) t))))
-    (with-selected-window window
-      (let ((row (pimacs--recenter-row window)))
-        ;; With long-line optimizations, `recenter' counts rows instead of
-        ;; pixels. Unequal line heights can then push the editor offscreen.
-        (if (and (display-graphic-p) (long-line-optimizations-p) (< row 0))
-            (let ((budget (+ (window-body-height window t)
-                             (* row (frame-char-height)))))
-              ;; A full-window offset is top alignment, not a backward measure.
-              (if (<= budget 0)
-                  (recenter 0)
-                (let* ((size (window-text-pixel-size window (cons (point) (- budget))
-                                                     (point) nil (1+ budget) nil t))
-                       (start (nth 2 size)))
-                  ;; Backward pixel measurement can overshoot by one screen line.
-                  (when (> (cadr size) budget)
-                    (setq start (save-excursion
-                                  (goto-char start)
-                                  (vertical-motion 1 window)
-                                  (point))))
-                  (set-window-vscroll window 0)
-                  (set-window-start window start t))))
-          (recenter row))))))
+    ;; Neither pixel measurement nor ordinary recentering bounds the text laid
+    ;; out synchronously.  Use only a view start hint on these buffers.
+    (if (pimacs--native-prompt-follow-p window)
+        (pimacs--hint-prompt-window-start window)
+      (pimacs--with-phase-metrics recenter
+        (with-selected-window window
+          (pimacs--with-phase-metrics ordinary_recenter
+            (recenter (pimacs--recenter-row window))))))))
 
 (defun pimacs--point-in-prompt-p ()
   (when-let* ((window (get-buffer-window (current-buffer) t)))
@@ -723,13 +747,18 @@ their changed tail.  Other batches align against their final result."
   "Non-nil when WINDOW's caret is visible inside the editable input."
   (let ((position (window-point window)))
     (and (pimacs--position-in-input-p position)
-         (pos-visible-in-window-p position window t))))
+         (pimacs--with-phase-metrics view_visibility
+           (pos-visible-in-window-p position window t)))))
 
 (defun pimacs--window-at-tail-p (window)
   "Non-nil when WINDOW shows the end of the current chat buffer."
-  (or (>= (or (window-end window t) 0) (point-max))
+  (or (>= (or (pimacs--with-phase-metrics window_end
+                (window-end window t))
+              0)
+          (point-max))
       ;; Last line may be partially visible.
-      (pos-visible-in-window-p (point-max) window t)))
+      (pimacs--with-phase-metrics view_visibility
+        (pos-visible-in-window-p (point-max) window t))))
 
 (defun pimacs--tail-or-prompt-visible-p (window)
   "Non-nil when WINDOW shows the buffer tail or a visible editing caret.
@@ -754,7 +783,9 @@ qualifies when the draft tail or widget suffix is clipped."
   "Insert BODY before the prompt, preserving undo and the window view.
 
 If the window is following the tail, recenter onto the prompt after
-BODY.  If the user has scrolled away, keep that view still.
+BODY, or suggest a nearby window start in graphical buffers using
+long-line optimizations.  If the user is reading scrollback, keep that
+view still.
 A visible editing caret also keeps following when the buffer tail is clipped.
 
 Inserts happen before the prompt.  Point often remains in the prompt,
@@ -774,6 +805,7 @@ not already inside the editable input."
                 (goto-char (widget-get pimacs--prompt-widget :from))
                 ,@body))))
         (window (make-symbol "window"))
+        (native-follow (make-symbol "native-follow"))
         (at-tail (make-symbol "at-tail"))
         (follow-p (make-symbol "follow-p"))
         (visible-end (make-symbol "visible-end")))
@@ -781,8 +813,14 @@ not already inside the editable input."
          ,insert-body
        (let* ((pimacs--view-update-buffer (current-buffer))
               (,window (get-buffer-window (current-buffer) t))
+              (,native-follow
+               (and pimacs-chat-keep-input-at-bottom
+                    (not pimacs--prompt-detached)
+                    (pimacs--native-prompt-follow-p ,window)
+                    (pimacs--position-in-input-p (window-point ,window))))
               (,at-tail
-               (and (or pimacs--prompt-detached
+               (and (not ,native-follow)
+                    (or pimacs--prompt-detached
                         (pimacs--point-in-prompt-p))
                     (pimacs--tail-or-prompt-visible-p ,window))))
          (when (and pimacs--prompt-detached ,at-tail)
@@ -792,11 +830,16 @@ not already inside the editable input."
            (setq pimacs--prompt-detached nil))
          (let* ((,follow-p (and ,at-tail (pimacs--point-in-prompt-p)))
                 ;; Snapshot before BODY; nested inserts must not refresh it.
-                (,visible-end (and ,window (not ,follow-p)
+                ;; Before the next redisplay, a burst can see stale viewport
+                ;; data.  Do not pin an editing caret to scrollback on that basis.
+                (,visible-end (and ,window (not ,native-follow) (not ,follow-p)
                                    (eq ,window (selected-window))
                                    (window-end ,window))))
-           ,insert-body
+           (pimacs--with-phase-metrics chat_mutation
+             ,insert-body)
            (cond
+            (,native-follow
+             (pimacs--hint-prompt-window-start ,window))
             (,follow-p
              (pimacs--recenter-chat))
             ((and ,visible-end
@@ -1196,9 +1239,10 @@ not already inside the editable input."
     (nreverse merged-events)))
 
 (defun pimacs--handle-message-update-batch (events)
-  (pimacs--without-undo-before (widget-field-start pimacs--prompt-widget)
-    (dolist (event (pimacs--merge-message-updates events))
-      (pimacs--handle-message-update event))))
+  (pimacs--with-phase-metrics (live_message_batch (length events))
+    (pimacs--without-undo-before (widget-field-start pimacs--prompt-widget)
+      (dolist (event (pimacs--merge-message-updates events))
+        (pimacs--handle-message-update event)))))
 
 (defun pimacs--handle-message-end (event)
   (let* ((message (plist-get event :message))
@@ -1686,16 +1730,23 @@ Pi persists child metadata, not results."
     (when entry
       (let* ((prev-text (pimacs-tool-call-prev-text entry))
              (result-section (pimacs-tool-call-result-section entry))
-             (append-p (string-prefix-p prev-text new-text)))
+             (append-p
+              ;; Time potentially large comparisons, not every progress-only event.
+              (if (and pimacs--metrics-state (>= (length prev-text) 4096)
+                       (<= (length prev-text) (length new-text)))
+                  (pimacs--with-phase-metrics (tool_large_prefix (length prev-text))
+                    (string-prefix-p prev-text new-text))
+                (string-prefix-p prev-text new-text))))
         ;; Child progress can change without changing the displayed output.
         (unless (and append-p (= (length prev-text) (length new-text)))
-          (pimacs--widget-save-excursion
-            (if append-p
-                (pimacs-section--append-section result-section
-                  (insert (substring new-text (length prev-text))))
-              (pimacs-section--replace-section result-section
-                (insert new-text)))
-            (setf (pimacs-tool-call-prev-text entry) new-text)))))))
+          (pimacs--with-phase-metrics (tool_update (length new-text))
+            (pimacs--widget-save-excursion
+              (if append-p
+                  (pimacs-section--append-section result-section
+                    (insert (substring new-text (length prev-text))))
+                (pimacs-section--replace-section result-section
+                  (insert new-text)))
+              (setf (pimacs-tool-call-prev-text entry) new-text))))))))
 
 (defun pimacs--handle-bash-execution-update (event)
   (let* ((request-id (plist-get event :id))
@@ -2866,14 +2917,17 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
                     (pimacs-section-children pimacs-section--root-section)))))
 
 (defun pimacs--history-render-chunk (chunk)
-  (let ((pimacs--tool-calls (make-hash-table :test 'equal)))
-    (pimacs-section--with-insertion-before
-        pimacs-section--root-section pimacs--history-render-boundary
-      (pimacs--widget-save-excursion
-        (pimacs--render-session-entries chunk)))
-    (pimacs-section-autohide)
-    (pimacs--history-update-render-boundary)
-    (pimacs--history-update-loading-section)))
+  (pimacs--with-metrics-source history_idle
+    (pimacs--with-phase-metrics history_idle
+      (let ((pimacs--tool-calls (make-hash-table :test 'equal)))
+        (pimacs-section--with-insertion-before
+            pimacs-section--root-section pimacs--history-render-boundary
+          (pimacs--widget-save-excursion
+            (pimacs--render-session-entries chunk)))
+        (pimacs--with-phase-metrics history_autohide
+          (pimacs-section-autohide))
+        (pimacs--history-update-render-boundary)
+        (pimacs--history-update-loading-section)))))
 
 (defun pimacs--history-render-reset ()
   (when (timerp pimacs--history-render-timer)
@@ -2948,11 +3002,14 @@ If FULL-HISTORY is non-nil, bypass the rendering limit for this refresh only."
       (pimacs--send-command
        "get_entries" '()
        (pimacs--on-response-success-callback resp
-         (let ((entries (plist-get (plist-get resp :data) :entries)))
-           (pimacs--widget-save-excursion
-             (pimacs--clear-sections)
-             (pimacs--render-session-history entries limit)))
-         (pimacs-section-autohide)
+         (pimacs--with-metrics-source history_refresh
+           (pimacs--with-phase-metrics history_refresh
+             (let ((entries (plist-get (plist-get resp :data) :entries)))
+               (pimacs--widget-save-excursion
+                 (pimacs--clear-sections)
+                 (pimacs--render-session-history entries limit)))
+             (pimacs--with-phase-metrics history_autohide
+               (pimacs-section-autohide))))
          (when callback
            (funcall callback)))))))
 

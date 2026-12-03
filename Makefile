@@ -55,6 +55,10 @@ package-lint: cask
 test: cask
 	@$(CASK_EMACS) -L . -L test -l pimacs-session-tests.el -l pimacs-search-tests.el -l pimacs-tests.el -l pimacs-agent-tests.el -l pimacs-doctor-tests.el -l pimacs-section-tests.el -l pimacs-state-line-tests.el --eval '(let ((ert-quiet (equal (getenv "PI_CODING_AGENT") "true"))) (ert-run-tests-batch-and-exit "$(MATCH)"))'
 
+.PHONY: gui-test
+gui-test: cask
+	@bash scripts/test-cursor-gui
+
 .PHONY: markdown-test
 markdown-test: cask
 	@$(CASK_EMACS) -L . -L test -l pimacs-markdown-tests.el -l pimacs-markdown-table-tests.el --eval '(let ((ert-quiet (equal (getenv "PI_CODING_AGENT") "true"))) (ert-run-tests-batch-and-exit "$(MATCH)"))'

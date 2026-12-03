@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Fresh isolated native processes ONLY. Never emacsclient or existing Emacs.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+mode=${1:---compare}
+case "$mode" in
+  --compare|--current) ;;
+  *) echo "Usage: bash scripts/test-long-line-gui [--compare|--current]" >&2; exit 2 ;;
+esac
+emacs=${EMACS:-$(command -v emacs)}
+cask=${CASK:-cask}
+reports=${GUI_LONG_LINE_REPORT_DIR:-"$root/.dev/long-line-gui"}
+mkdir -p "$reports/before"
+reports=$(cd "$reports" && pwd)
+load_path=$("$cask" load-path)
+grammars=$("$emacs" --batch --eval '(princ (mapconcat (lambda (p) p) treesit-extra-load-path path-separator))' 2>/dev/null)
+if [[ -d "$root/.cask/gui/tree-sitter" ]]; then
+  grammars="$root/.cask/gui/tree-sitter${grammars:+:$grammars}"
+fi
+variants=(current)
+if [[ "$mode" == --compare ]]; then
+  # Use the predecessor of the original backward pixel-measurement change.
+  before=$(git rev-parse 2223685^)
+  git show "$before:pimacs.el" > "$reports/before/pimacs.el"
+  variants=(before current)
+fi
+home=""
+trap 'if [[ -n "$home" ]]; then rm -rf "$home"; fi' EXIT
+statuses=()
+for variant in "${variants[@]}"; do
+  source="$root/pimacs.el"
+  match='^pimacs-.*-gui-'
+  count=9
+  if [[ "$variant" == before ]]; then
+    source="$reports/before/pimacs.el"
+    match='^pimacs-long-line-gui-empty-prompt-stays-attached$'
+    count=1
+  fi
+  home=$(mktemp -d "${TMPDIR:-/tmp}/pimacs-long-line-gui.XXXXXX")
+  mkdir -p "$home/.emacs.d"
+  echo "$variant: isolated native long-line tests; no model requests"
+  set +e
+  env -i PATH="$PATH" HOME="$home" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C}" \
+    DISPLAY="${DISPLAY-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY-}" \
+    XAUTHORITY="${XAUTHORITY-}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR-}" \
+    EMACSLOADPATH="$load_path" PIMACS_CURSOR_GUI_RUN=1 PIMACS_CURSOR_GUI_HOME="$home" \
+    PIMACS_CURSOR_GUI_SOURCE="$source" PIMACS_CURSOR_GUI_BLOB="$(git hash-object "$source")" \
+    PIMACS_CURSOR_GUI_MATCH="$match" PIMACS_CURSOR_GUI_COUNT="$count" \
+    PIMACS_CURSOR_GUI_HEIGHT=50 \
+    PIMACS_REPRO_GRAMMARS="$grammars" \
+    "$emacs" -Q --init-directory="$home/.emacs.d" -L "$root" \
+    --eval '(setq treesit-extra-load-path (split-string (getenv "PIMACS_REPRO_GRAMMARS") path-separator t))' \
+    -l "$root/test/pimacs-cursor-gui-tests.el" \
+    -l "$root/test/pimacs-long-line-gui-tests.el" > "$reports/$variant.log" 2>&1
+  status=$?
+  set -e
+  statuses+=("$status")
+  rm -rf "$home"
+  home=""
+  grep -E '^window-system=|^LONG-LINE-GUI|^CURSOR-GUI-RESULT |^Ran |^GUI HARNESS ERROR:' "$reports/$variant.log" || true
+  echo "exit=$status; full log: $reports/$variant.log"
+done
+if [[ "$status" -ne 0 ]]; then
+  echo 'Current code failed; inspect the full current log.' >&2
+  exit 1
+fi
+if [[ "$mode" == --current ]]; then
+  echo 'Current long-line and cursor checks passed.'
+  exit 0
+fi
+if [[ ${statuses[0]} -ne 1 ]] || ! grep -q '^CURSOR-GUI-RESULT .* FAIL regression$' "$reports/before.log"; then
+  echo 'Baseline reproduction not established; a setup error or passing baseline is not fix proof.' >&2
+  exit 2
+fi
+echo 'Empty-prompt baseline reproduced; current long-line controls and six earlier cursor cases passed.'

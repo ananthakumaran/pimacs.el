@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# User-run native GUI only. Never contacts an existing Emacs or Pi agent.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+mode=${1:---compare}
+case "$mode" in --compare|--current) ;; *) echo "Usage: bash scripts/test-cursor-gui [--compare|--current]" >&2; exit 2 ;; esac
+emacs=${EMACS:-$(command -v emacs)}
+reports=${GUI_REPORT_DIR:-"$root/.dev/cursor-gui"}
+mkdir -p "$reports"
+reports=$(cd "$reports" && pwd)
+load_path=$(cask load-path)
+home=""
+trap 'if [[ -n "$home" ]]; then rm -rf "$home"; fi' EXIT
+
+names=(
+  pimacs-cursor-gui-visible-caret-and-reading-control
+  pimacs-cursor-gui-acknowledgement-keeps-reader
+  pimacs-cursor-gui-multiline-draft-end
+  pimacs-cursor-gui-tall-draft-start
+  pimacs-cursor-gui-widget-growth-keeps-input-bottom
+  pimacs-cursor-gui-widget-then-output-keeps-caret
+)
+kinds=(regression regression regression control regression regression)
+# Resolve the reviewed patches by title so an amend/rebase does not stale the IDs.
+fixes=(
+  'Keep visible prompt caret attached during output updates'
+  'Preserve reading position when clearing the prompt'
+  'Recenter relative to the editing caret'
+  'Bound recenter requests to the window height'
+  'Bound recenter requests to the window height'
+  'Bound recenter requests to the window height'
+)
+# Widget cases use the cap commit itself: the last revision before the widget fix.
+before_suffixes=('^' '^' '^' '^' '' '')
+before_logs=()
+before_statuses=()
+
+run_gui() {
+  local source=$1 match=$2 count=$3 log=$4 blob
+  blob=$(git hash-object "$source")
+  home=$(mktemp -d "${TMPDIR:-/tmp}/pimacs-cursor-gui.XXXXXX")
+  mkdir -p "$home/.emacs.d"
+  set +e
+  env -i PATH="$PATH" HOME="$home" TMPDIR="${TMPDIR:-/tmp}" \
+    LANG="${LANG:-C}" DISPLAY="${DISPLAY-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY-}" \
+    XAUTHORITY="${XAUTHORITY-}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR-}" \
+    EMACSLOADPATH="$load_path" PIMACS_CURSOR_GUI_RUN=1 PIMACS_CURSOR_GUI_HOME="$home" \
+    PIMACS_CURSOR_GUI_SOURCE="$source" PIMACS_CURSOR_GUI_BLOB="$blob" \
+    PIMACS_CURSOR_GUI_MATCH="$match" PIMACS_CURSOR_GUI_COUNT="$count" \
+    "$emacs" -Q --init-directory="$home/.emacs.d" -L "$root" \
+    -l "$root/test/pimacs-cursor-gui-tests.el" > "$log" 2>&1
+  RUN_STATUS=$?
+  set -e
+  rm -rf "$home"
+  home=""
+}
+
+if [[ "$mode" == --compare ]]; then
+  for i in "${!names[@]}"; do
+    name=${names[$i]}
+    fix=$(git log -1 --format=%H --grep="^${fixes[$i]}$")
+    if [[ -z "$fix" ]]; then echo "Missing baseline fix: ${fixes[$i]}" >&2; exit 2; fi
+    before=$(git rev-parse "$fix${before_suffixes[$i]}")
+    dir="$reports/baselines/$before"
+    mkdir -p "$dir"
+    git show "$before:pimacs.el" > "$dir/pimacs.el"
+    test "$(git hash-object "$dir/pimacs.el")" = "$(git rev-parse "$before:pimacs.el")"
+    log="$reports/before-$name.log"
+    before_logs+=("$log")
+    echo "BEFORE $name ($before)"
+    run_gui "$dir/pimacs.el" "^$name$" 1 "$log"
+    before_statuses+=("$RUN_STATUS")
+    grep '^CURSOR-GUI-RESULT ' "$log" || tail -8 "$log"
+  done
+fi
+
+echo "CURRENT: five regression cases and one layout control"
+current="$reports/current.log"
+run_gui "$root/pimacs.el" '^pimacs-cursor-gui-' "${#names[@]}" "$current"
+current_status=$RUN_STATUS
+cat "$current"
+
+summary="$reports/summary.txt"
+{
+  echo "CASE | BEFORE | CURRENT | CONCLUSION"
+  for i in "${!names[@]}"; do
+    name=${names[$i]}
+    after=FAIL
+    if grep -q "^CURSOR-GUI-RESULT $name PASS " "$current"; then after=PASS; fi
+    if [[ "$mode" == --current ]]; then
+      echo "$name | not run | $after | current-only check"
+    elif [[ ${kinds[$i]} == control && ${before_statuses[$i]} -eq 0 ]] && grep -q "^CURSOR-GUI-RESULT $name PASS " "${before_logs[$i]}"; then
+      echo "$name | PASS | $after | CONTROL: layout preserved; cap fix remains unvalidated"
+    elif [[ ${kinds[$i]} == regression && ${before_statuses[$i]} -eq 1 ]] && grep -q "^CURSOR-GUI-RESULT $name FAIL regression$" "${before_logs[$i]}"; then
+      echo "$name | FAIL(regression) | $after | reproduced before; fixed only if CURRENT passes"
+    elif [[ ${before_statuses[$i]} -eq 0 ]] && grep -q "^CURSOR-GUI-RESULT $name PASS " "${before_logs[$i]}"; then
+      echo "$name | PASS | $after | NOT REPRODUCED: passing current is not fix proof"
+    else
+      echo "$name | setup/control/runtime failure | $after | INVALID comparison; inspect baseline log"
+    fi
+  done
+  echo "Logs: $reports"
+} | tee "$summary"
+
+# Distinguish current failures, invalid comparisons, and missing reproductions.
+if [[ "$current_status" -ne 0 ]]; then exit "$current_status"; fi
+if grep -q '| FAIL |' "$summary"; then exit 1; fi
+if grep -q '| INVALID comparison' "$summary"; then exit 2; fi
+if grep -q 'NOT REPRODUCED:' "$summary"; then exit 3; fi

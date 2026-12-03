@@ -238,6 +238,88 @@
       (should (equal (nreverse calls)
                      '((all 1) (all 2) (pimacs (1 2)) (extension (1 2))))))))
 
+(ert-deftest pimacs-agent-metrics-append-only-at-interval-boundaries ()
+  (let* ((directory (make-temp-file "pimacs-metrics-test-" t))
+         (file (expand-file-name "metrics.jsonl" directory))
+         (pimacs-ui-metrics-file nil)
+         (pimacs--metrics-state nil)
+         (pimacs-log-rpc nil))
+    (unwind-protect
+        (pimacs-agent-tests-with-event-listeners
+          (let ((process (make-pipe-process :name "pimacs-metrics-test"
+                                            :buffer (current-buffer) :noquery t))
+                (pimacs--response-callbacks (make-hash-table :test 'equal)))
+            (unwind-protect
+                (progn
+                  (setopt pimacs-ui-metrics-file file)
+                  (let* ((state pimacs--metrics-state)
+                         (timer (pimacs--metrics-timer state)))
+                    (setopt pimacs-ui-metrics-file file)
+                    (should (eq timer (pimacs--metrics-timer pimacs--metrics-state)))
+                    (pimacs--set-event-listener
+                     "message_start" 'test
+                     (lambda (_) (pimacs--with-phase-metrics chat_mutation t)))
+                    (puthash "metrics-test" (make-pimacs-response-callback
+                                             :process process :buffer (current-buffer)
+                                             :function (lambda (_)
+                                                         (pimacs--with-phase-metrics chat_mutation t)))
+                             pimacs--response-callbacks)
+                    (pimacs--net-filter process "{\"type\":\"message_start\",")
+                    (pimacs--net-filter process "\"text\":\"not-in-metrics\"}\n{\"type\":\"response\",\"id\":\"metrics-test\"}\n")
+                    (should-not (file-exists-p file))
+                    (pimacs--metrics-flush state)
+                    (pimacs--metrics-flush state)
+                    (setopt pimacs-ui-metrics-file nil)
+                    (should-not pimacs--metrics-state)
+                    (should-not (memq timer timer-list))
+                    (pimacs--metrics-tick state)
+                    (should (= #o600 (file-modes file)))
+                    (with-temp-buffer
+                      (insert-file-contents-literally file)
+                      (should-not (search-forward "not-in-metrics" nil t))
+                      (goto-char (point-min))
+                      (let ((row (json-parse-buffer :object-type 'alist)))
+                        (should (= 3 (alist-get 'version row)))
+                        (should (= 1 (alist-get 'count (alist-get 'rpc_callback row))))
+                        (let* ((mutation (alist-get 'chat_mutation row))
+                               (sources (alist-get 'by_source mutation)))
+                          (should (= 2 (alist-get 'count mutation)))
+                          (dolist (source '(live_event rpc_callback))
+                            (should (= 1 (alist-get 'count (alist-get source sources)))))
+                          (should-not (alist-get 'other sources)))
+                        (should (numberp (alist-get 'max_started_unix_s
+                                                    (alist-get 'filter row))))
+                        (should (= 2 (alist-get 'max_input (alist-get 'dispatch row))))
+                        (should-not (alist-get 'pixel_measure row))
+                        (should (= 2 (alist-get 'count (alist-get 'filter row))))
+                        (should (= 1 (alist-get 'count (alist-get 'decode row))))
+                        (should (= 1 (alist-get 'count (alist-get 'dispatch row))))
+                        (should (= 2 (alist-get 'responses row)))
+                        (should (= 2 (alist-get 'max_responses_per_dispatch row))))
+                      (let ((row (json-parse-buffer :object-type 'alist)))
+                        (should (zerop (alist-get 'responses row)))
+                        (should-not (alist-get 'chat_mutation row)))
+                      (skip-chars-forward "\n")
+                      (should (eobp)))))
+              (delete-process process))))
+      (setopt pimacs-ui-metrics-file nil)
+      (delete-directory directory t))))
+
+(ert-deftest pimacs-agent-metrics-will-not-truncate-or-append-to-public-file ()
+  (let* ((file (make-temp-file "pimacs-metrics-test-" nil nil "prior\n"))
+         (pimacs--metrics-file-limit 5))
+    (unwind-protect
+        (progn
+          (set-file-modes file #o600)
+          (should-error (pimacs--metrics-append file "extra\n"))
+          (set-file-modes file #o644)
+          (let ((pimacs--metrics-file-limit 1000))
+            (should-error (pimacs--metrics-append file "extra\n")))
+          (with-temp-buffer
+            (insert-file-contents-literally file)
+            (should (equal (buffer-string) "prior\n"))))
+      (delete-file file))))
+
 (provide 'pimacs-agent-tests)
 
 ;;; pimacs-agent-tests.el ends here
