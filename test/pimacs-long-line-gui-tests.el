@@ -44,6 +44,14 @@
     (should (pos-visible-in-window-p (window-point window) window t))
     history))
 
+(defun pimacs-long-line-gui--finish-paint ()
+  (redisplay t)
+  (let ((deadline (+ (float-time) 2)))
+    (while (and (bound-and-true-p pimacs--prompt-paint-request) (< (float-time) deadline))
+      (sit-for 0.01)))
+  (should-not (bound-and-true-p pimacs--prompt-paint-request))
+  (redisplay t))
+
 (defun pimacs-long-line-gui--burst (window draft offset)
   (let ((buffer (current-buffer)) (before-y (pimacs-long-line-gui--y window)) first)
     (pimacs-cursor-gui--deliver
@@ -60,7 +68,7 @@
                (unless first
                  (setq first (list :phase :update :problem problem
                                    :state (pimacs-cursor-gui--state window))))))))))
-    (redisplay t)
+    (pimacs-long-line-gui--finish-paint)
     (let* ((after-y (pimacs-long-line-gui--y window))
            ;; Redisplay may choose a different row. The editing offset and
            ;; actual visibility, not bottom alignment, are the contract.
@@ -126,5 +134,36 @@
          (redisplay t)
          (pimacs-cursor-gui--finish
           (pimacs-cursor-gui--reader-problem window position start) t))))))
+
+(ert-deftest pimacs-long-line-gui-cold-result-realigns-after-paint ()
+  (dolist (draft '("" "first draft line\nsecond draft line\nthird draft line"))
+    (pimacs-cursor-gui--fixture
+     'pimacs-long-line-gui-cold-result-realigns-after-paint draft nil
+     (lambda (window)
+       (let ((scroll-margin 0)
+             (offset (if (string-empty-p draft) 0 3))
+             (buffer (current-buffer))
+             (bottom (- (window-body-height window t) (* 7 (frame-char-height)))))
+         (goto-char (+ (widget-field-start pimacs--prompt-widget) offset))
+         (recenter -5)
+         (redisplay t)
+         (should-not (long-line-optimizations-p))
+         (pimacs-cursor-gui--deliver
+          (lambda ()
+            (with-current-buffer buffer
+              (pimacs--handle-tool-execution-update
+               (list :toolCallId "cursor-test" :partialResult
+                     (list :content (list (list :type "text" :text
+                                                (concat "initial output\n" (make-string (* 512 1024) ?x) "\n")))))))))
+         (pimacs-long-line-gui--finish-paint)
+         (should-not (pimacs-cursor-gui--editor-problem window draft offset t))
+         (should (>= (pimacs-long-line-gui--y window) bottom))
+         (let ((last-command-event ?z))
+           (self-insert-command 1))
+         (redisplay t)
+         (should-not (pimacs-cursor-gui--editor-problem
+                      window (concat (substring draft 0 offset) "z" (substring draft offset)) (1+ offset) t))
+         (should (>= (pimacs-long-line-gui--y window) bottom))
+         (pimacs-cursor-gui--finish nil))))))
 
 (provide 'pimacs-long-line-gui-tests)

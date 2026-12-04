@@ -31,7 +31,7 @@ statuses=()
 for variant in "${variants[@]}"; do
   source="$root/pimacs.el"
   match='^pimacs-.*-gui-'
-  count=9
+  count=10
   if [[ "$variant" == before ]]; then
     source="$reports/before/pimacs.el"
     match='^pimacs-long-line-gui-empty-prompt-stays-attached$'

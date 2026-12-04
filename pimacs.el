@@ -351,8 +351,7 @@ with the message plist to insert the custom message content."
 
 (defcustom pimacs-chat-keep-input-at-bottom t
   "Whether to keep the input area at the bottom as new chat content is added.
-On graphical displays, use a bounded, fold-aware window-start estimate
-and let redisplay keep the editing caret visible."
+On graphical displays, adjust the view after redisplay without moving point."
   :type 'boolean
   :group 'pimacs)
 
@@ -686,77 +685,84 @@ their changed tail.  Other batches align against their final result."
                      (pimacs--extra-widget-lines)))))
     (if (< row (- (window-body-height window))) 0 row)))
 
+(defvar-local pimacs--prompt-paint-request nil)
+
 (defun pimacs--native-prompt-follow-p (window)
   "Non-nil when WINDOW should follow without explicit recentering."
   (and (window-live-p window) (display-graphic-p (window-frame window))
-       (long-line-optimizations-p)))
+       (or (eq window (car pimacs--prompt-paint-request))
+           (long-line-optimizations-p))))
 
 (defconst pimacs--prompt-window-scan-limit 8192
-  "Maximum number of characters to scan in either direction around the caret.")
+  "Maximum distance in characters for a painted prompt correction.")
 
-(defun pimacs--fold-boundary (position backward)
-  (let (boundary)
-    (dolist (ov (overlays-at position))
-      (when (and (overlay-get ov 'pimacs-section-hidden)
-                 ;; Isearch temporarily opens the overlay without deleting it.
-                 (overlay-get ov 'invisible))
-        (let ((edge (if backward (overlay-start ov) (overlay-end ov))))
-          (when (or (not boundary) (if backward (< edge boundary) (> edge boundary)))
-            (setq boundary edge)))))
-    boundary))
+(defun pimacs--cancel-prompt-paint ()
+  (setq pimacs--prompt-paint-request nil))
 
-(defun pimacs--prompt-window-anchor (caret start lines)
-  (save-match-data
-    (save-excursion
-      (goto-char caret)
-      (let ((remaining pimacs--prompt-window-scan-limit)
-            (steps (+ 64 (* 4 lines)))
-            found)
-        (while (and (> lines 0) (> remaining 0) (> steps 0) (> (point) (point-min)))
-          (cl-decf steps)
-          (let ((from (point)))
-            (if-let* ((fold-start (pimacs--fold-boundary (1- from) t)))
-                (goto-char (max fold-start (point-min)))
-              (let ((limit (max (previous-overlay-change from) (- from remaining))))
-                (if (search-backward "\n" limit t)
-                    (unless (invisible-p (point))
-                      (setq found (1+ (point)))
-                      (cl-decf lines))
-                  (goto-char limit))
-                (cl-decf remaining (- from (point)))))))
-        (let ((anchor (cond ((zerop lines) found)
-                            ((= (point) (point-min)) (point-min))
-                            ;; A partial search must not hide more output.
-                            ((and found (< found start)) found))))
-          ;; The visible newline ending a fold's header may select its body.
-          (when anchor
-            (let ((fold-end (pimacs--fold-boundary anchor nil)))
-              (if (and fold-end (<= fold-end caret) (eq (char-before fold-end) ?\n))
-                  fold-end
-                anchor))))))))
+(defun pimacs--painted-prompt-start (window reserve)
+  (when-let* ((line (window-line-height nil window))
+              (row (frame-char-height (window-frame window)))
+              (missing (- (window-body-height window t) (* reserve row) (nth 2 line)))
+              ((>= missing row))
+              (sample-line (or (window-line-height 4 window)
+                               (window-line-height -1 window)))
+              (sample-y (nth 2 sample-line))
+              ((and sample-y (> sample-y 0)))
+              ;; Sample painted rows, not the text leading up to them.
+              (sample (posn-at-x-y 0 (+ sample-y (window-header-line-height window)
+                                       (window-tab-line-height window))
+                                   window))
+              (position (posn-point sample))
+              (start (window-start window))
+              ((and (integerp position) (> position start)))
+              (distance (/ (* (- position start) missing) sample-y))
+              ;; Rows sampled near the top can be mostly prompt padding.
+              (distance (if (< (nth 2 line) (* 4 row))
+                            (max distance (/ (* missing (window-body-width window)) (* 10 row)))
+                          distance))
+              ((<= 1 distance pimacs--prompt-window-scan-limit))
+              (target (max (point-min) (- start distance)))
+              ((and (< target start) (not (invisible-p target)))))
+    target))
 
-(defun pimacs--hint-prompt-window-start (window)
-  (let ((caret (window-point window))
-        (start (window-start window)))
-    (when (and (pimacs--position-in-input-p caret)
+(defun pimacs--correct-painted-prompt (buffer request)
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (eq request pimacs--prompt-paint-request)
+        (pimacs--cancel-prompt-paint)
+        (when-let* ((window (car request))
+                    ((and pimacs-chat-keep-input-at-bottom
+                          (eq window (selected-window))
+                          (eq (window-buffer window) buffer)
+                          (not pimacs--prompt-detached)
+                          (pimacs--position-in-input-p (window-point window))))
+                    (start (pimacs--painted-prompt-start window (cadr request))))
+          (set-window-start window start t))))))
+
+(defun pimacs--queue-prompt-paint-correction (window)
+  ;; The hook runs before painting; the timer sees the finished glyph rows.
+  (when (and (eq window (car pimacs--prompt-paint-request))
+             (not (nth 2 pimacs--prompt-paint-request)))
+    (let ((request pimacs--prompt-paint-request))
+      (setf (nth 2 request) t)
+      (run-at-time 0 nil #'pimacs--correct-painted-prompt (current-buffer) request))))
+
+(defun pimacs--request-prompt-paint (window)
+  (let ((caret (window-point window)))
+    (when (and (eq window (selected-window))
+               (pimacs--position-in-input-p caret)
                (<= (- (point-max) caret) pimacs--prompt-window-scan-limit))
-      (pimacs--with-phase-metrics recenter
-        (let* ((below (cl-count ?\n (buffer-substring-no-properties caret (point-max))))
-               ;; Count the caret's own line as well as the rows above it.
-               (lines (1+ (max 0 (- (window-body-height window)
-                                    (max 2 (+ 1 scroll-margin below))))))
-               (anchor (pimacs--prompt-window-anchor caret start lines)))
-          (when (and anchor (/= anchor start))
-            ;; NOFORCE: let redisplay keep point visible if the estimate is off.
-            (set-window-start window anchor t)))))))
+      (let* ((below (cl-count ?\n (buffer-substring-no-properties caret (point-max))))
+             (reserve (max 2 (+ 1 scroll-margin below))))
+        (setq pimacs--prompt-paint-request (list window reserve nil)))
+      (add-hook 'pre-command-hook #'pimacs--cancel-prompt-paint nil t)
+      (add-hook 'pre-redisplay-functions #'pimacs--queue-prompt-paint-correction nil t))))
 
 (defun pimacs--recenter-chat ()
   (when-let* ((window (and pimacs-chat-keep-input-at-bottom
                            (get-buffer-window (current-buffer) t))))
-    ;; Even before Emacs detects the first long line, recenter can lay it out
-    ;; synchronously. Use our bounded walk on graphical displays instead.
     (if (display-graphic-p (window-frame window))
-        (pimacs--hint-prompt-window-start window)
+        (pimacs--request-prompt-paint window)
       (pimacs--with-phase-metrics recenter
         (with-selected-window window
           (pimacs--with-phase-metrics ordinary_recenter
@@ -812,8 +818,8 @@ qualifies when the draft tail or widget suffix is clipped."
   "Insert BODY before the prompt, preserving undo and the window view.
 
 If the window is following the tail, recenter onto the prompt after
-BODY (on graphical displays, by estimating a window start).  If the user
-is reading scrollback, keep that view still.
+BODY (on graphical displays, after redisplay). If the user is reading
+scrollback, keep that view still.
 A visible editing caret also keeps following when the buffer tail is clipped.
 
 Inserts happen before the prompt.  Point often remains in the prompt,
@@ -867,7 +873,7 @@ not already inside the editable input."
              ,insert-body)
            (cond
             (,native-follow
-             (pimacs--hint-prompt-window-start ,window))
+             (pimacs--request-prompt-paint ,window))
             (,follow-p
              (pimacs--recenter-chat))
             ((and ,visible-end
