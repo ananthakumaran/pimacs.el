@@ -1531,7 +1531,7 @@ http_interactions:
           \"done\".","tool_calls":[{"id":"call_ica4scu0","type":"function","function":{"name":"codemode","arguments":"{\"code\":\"const
           = ;\"}"}}]},{"role":"tool","content":"Script failed\nWall time 0.0
           seconds\nOutput:\n\nScript error:\nSyntaxError: variable name
-          expected\n    at codemode.js:1:35\n\nNo tool calls were
+          expected\n    at codemode.js:1:21\n\nNo tool calls were
           made.","tool_call_id":"call_ica4scu0"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"max_completion_tokens":100000,"tools":[{"type":"function","function":{"name":"codemode","description":"Run
           JavaScript that calls other tools. The input is raw JavaScript (not
           JSON, no code fence), run as an async function body in a QuickJS
@@ -1666,7 +1666,7 @@ http_interactions:
           \"done\".","tool_calls":[{"id":"call_ica4scu0","type":"function","function":{"name":"codemode","arguments":"{\"code\":\"const
           = ;\"}"}}]},{"role":"tool","content":"Script failed\nWall time 0.0
           seconds\nOutput:\n\nScript error:\nSyntaxError: variable name
-          expected\n    at codemode.js:1:35\n\nNo tool calls were
+          expected\n    at codemode.js:1:21\n\nNo tool calls were
           made.","tool_call_id":"call_ica4scu0"},{"role":"assistant","content":"done"},{"role":"user","content":[{"type":"text","text":"Use
           codemode to run exactly this script once, then reply done:\n//
           @options: {\"max_output_tokens\": 16}\ntext('word
@@ -1806,7 +1806,7 @@ http_interactions:
           \"done\".","tool_calls":[{"id":"call_ica4scu0","type":"function","function":{"name":"codemode","arguments":"{\"code\":\"const
           = ;\"}"}}]},{"role":"tool","content":"Script failed\nWall time 0.0
           seconds\nOutput:\n\nScript error:\nSyntaxError: variable name
-          expected\n    at codemode.js:1:35\n\nNo tool calls were
+          expected\n    at codemode.js:1:21\n\nNo tool calls were
           made.","tool_call_id":"call_ica4scu0"},{"role":"assistant","content":"done"},{"role":"user","content":[{"type":"text","text":"Use
           codemode to run exactly this script once, then reply done:\n//
           @options: {\"max_output_tokens\": 16}\ntext('word

@@ -60,7 +60,7 @@ Wall time DURATION seconds
 Output:
 Script error:
 SyntaxError: variable name expected
-    at codemode.js:1:35
+    at codemode.js:1:21
 
 No tool calls were made.
 
