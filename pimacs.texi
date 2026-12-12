@@ -144,6 +144,7 @@ input area.
 * Managing Chats::
 * Searching and Resuming Sessions::
 * Section Visibility::
+* Long Output Lines::
 @end menu
 
 @node Slash Commands
@@ -428,6 +429,16 @@ Automatic hiding does not override a section whose visibility you explicitly
 toggled with @kbd{TAB} or @kbd{C-i}.
 Set @code{pimacs-section-visibility-indicators} to @code{nil} to disable the
 fringe indicators.
+
+@node Long Output Lines
+@section Long Output Lines
+
+Pimacs clips chat output and search previews at 2,000 characters per
+newline-delimited line by default.  Set @code{pimacs-max-line-length}
+to @code{nil} to disable clipping.
+
+Press @kbd{RET} on the ellipsis or click it to open the full line in a
+read-only buffer with soft wrapping.  Press @kbd{q} to close the viewer.
 
 @node UI Customization
 @chapter UI Customization
@@ -1068,6 +1079,14 @@ When non-nil, log all RPC JSON to @code{pimacs-log-rpc-file}.
 @defopt pimacs-log-rpc-file @code{(expand-file-name "pimacs.el.log" (temporary-file-directory))}
 
 File to write RPC JSON log entries to.
+@end defopt
+
+@defopt pimacs-max-line-length @code{2000}
+
+Maximum number of characters to preview on each Pimacs output line.
+Longer lines end in an ellipsis button that opens the full line.
+The limit applies to newline-delimited lines, regardless of window width.
+Set to nil to disable clipping.  Existing previews are not redrawn.
 @end defopt
 
 @defopt pimacs-use-ansi-colors @code{t}

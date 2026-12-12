@@ -118,6 +118,7 @@ anywhere in the chat buffer to move point to the prompt input area.
 * Managing Chats::
 * Searching and Resuming Sessions::
 * Section Visibility::
+* Long Output Lines::
 
 
 File: pimacs.info,  Node: Slash Commands,  Next: File Name Completion,  Up: Usage
@@ -329,7 +330,7 @@ Press ‘g’ to refresh the search.  Standard section navigation and
 visibility commands are also available in the search buffer.
 
 
-File: pimacs.info,  Node: Section Visibility,  Prev: Searching and Resuming Sessions,  Up: Usage
+File: pimacs.info,  Node: Section Visibility,  Next: Long Output Lines,  Prev: Searching and Resuming Sessions,  Up: Usage
 
 4.9 Section Visibility
 ======================
@@ -380,6 +381,19 @@ configuration details.
 explicitly toggled with ‘TAB’ or ‘C-i’.  Set
 ‘pimacs-section-visibility-indicators’ to ‘nil’ to disable the fringe
 indicators.
+
+
+File: pimacs.info,  Node: Long Output Lines,  Prev: Section Visibility,  Up: Usage
+
+4.10 Long Output Lines
+======================
+
+Pimacs clips chat output and search previews at 2,000 characters per
+newline-delimited line by default.  Set ‘pimacs-max-line-length’ to
+‘nil’ to disable clipping.
+
+   Press ‘RET’ on the ellipsis or click it to open the full line in a
+read-only buffer with soft wrapping.  Press ‘q’ to close the viewer.
 
 
 File: pimacs.info,  Node: UI Customization,  Next: Sandbox,  Prev: Usage,  Up: Top
@@ -941,6 +955,14 @@ File: pimacs.info,  Node: Custom Variables,  Next: Custom Faces,  Prev: Keybindi
 
      File to write RPC JSON log entries to.
 
+ -- User Option: pimacs-max-line-length 2000
+
+     Maximum number of characters to preview on each Pimacs output line.
+     Longer lines end in an ellipsis button that opens the full line.
+     The limit applies to newline-delimited lines, regardless of window
+     width.  Set to nil to disable clipping.  Existing previews are not
+     redrawn.
+
  -- User Option: pimacs-use-ansi-colors t
 
      Whether to render ANSI colors in widget and status output.
@@ -1414,22 +1436,23 @@ Node: Introduction1163
 Node: Setup1420
 Node: Doctor2217
 Node: Usage2589
-Node: Slash Commands3470
-Node: File Name Completion5968
-Node: Bash6296
-Node: Sending Context6563
-Node: Images7371
-Node: State Lines8236
-Node: Managing Chats9586
-Node: Searching and Resuming Sessions10179
-Node: Section Visibility12412
-Node: UI Customization15135
-Node: Sandbox18406
-Node: TRAMP18792
-Node: How It Works19639
-Node: Keybindings20789
-Node: Custom Variables25567
-Node: Custom Faces46648
+Node: Slash Commands3492
+Node: File Name Completion5990
+Node: Bash6318
+Node: Sending Context6585
+Node: Images7393
+Node: State Lines8258
+Node: Managing Chats9608
+Node: Searching and Resuming Sessions10201
+Node: Section Visibility12434
+Node: Long Output Lines15183
+Node: UI Customization15637
+Node: Sandbox18908
+Node: TRAMP19294
+Node: How It Works20141
+Node: Keybindings21291
+Node: Custom Variables26069
+Node: Custom Faces47498
 
 End Tag Table
 

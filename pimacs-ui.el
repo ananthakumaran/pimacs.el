@@ -21,8 +21,121 @@
 
 ;;; Code:
 
+(require 'button)
+(require 'cl-lib)
 (require 'pimacs-section)
 (require 'pcre2el)
+
+(defcustom pimacs-max-line-length 2000
+  "Maximum number of characters to preview on each Pimacs output line.
+Longer lines end in an ellipsis button that opens the full line.
+The limit applies to newline-delimited lines, regardless of window width.
+Set to nil to disable clipping.  Existing previews are not redrawn."
+  :type '(choice (const :tag "Unlimited" nil)
+                 (restricted-sexp :tag "Characters" :match-alternatives (natnump)))
+  :group 'pimacs)
+
+(define-derived-mode pimacs-full-line-mode special-mode "Pimacs Full Line"
+  "View a clipped Pimacs output line with soft wrapping."
+  (buffer-disable-undo)
+  (setq-local truncate-lines nil
+              truncate-partial-width-windows nil
+              word-wrap t))
+
+(defun pimacs-ui--open-full-line (button)
+  (let* ((start (button-start button))
+         (prefix (save-excursion
+                   (goto-char start)
+                   (buffer-substring-no-properties (line-beginning-position) start)))
+         (overflow (button-get button 'pimacs-ui--line-overflow))
+         (pieces (cons prefix (reverse (cdr overflow))))
+         (buffer (get-buffer-create "*Pimacs Full Line*")))
+    (with-current-buffer buffer
+      (pimacs-full-line-mode)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (dolist (piece pieces)
+          (insert piece))
+        (goto-char (point-min))))
+    (pop-to-buffer buffer)))
+
+(defun pimacs-ui--overflow-before-point ()
+  (and (> (point) (point-min))
+       (get-text-property (1- (point)) 'pimacs-ui--line-overflow)))
+
+(defun pimacs-ui--set-line-overflow (overflow)
+  (with-silent-modifications
+    (put-text-property (1- (point)) (point) 'pimacs-ui--line-overflow overflow)))
+
+(defun pimacs-ui--remaining-line-length ()
+  (when pimacs-max-line-length
+    (max 0 (- pimacs-max-line-length (- (point) (line-beginning-position))))))
+
+(defun pimacs-ui--insert-output (text)
+  (let* ((limit pimacs-max-line-length)
+         (overflow (pimacs-ui--overflow-before-point))
+         (available (pimacs-ui--remaining-line-length))
+         (length (length text)))
+    (if (or (zerop length)
+            (and (not overflow) (or (not limit) (<= length available))))
+        (insert text)
+      (let ((start 0)
+            (pending 0))
+        (while (< start length)
+          (let* ((newline (string-search "\n" text start))
+                 (end (or newline length))
+                 (cut (cond (overflow start)
+                            (limit (min end (+ start available)))
+                            (t end))))
+            (when (< cut end)
+              (when (< pending cut)
+                (insert (substring text pending cut)))
+              ;; Keep newest chunks first so extending a clipped line is O(1)
+              ;; apart from scanning and copying the newly arrived text.
+              (let ((tail (cons (+ (- end cut) (or (car overflow) 0))
+                                (cons (substring-no-properties text cut end)
+                                      (cdr overflow)))))
+                (if overflow
+                    (pimacs-ui--set-line-overflow tail)
+                  (insert-text-button "…" 'action #'pimacs-ui--open-full-line
+                                      'follow-link t
+                                      'help-echo "RET or mouse-1: show full line"
+                                      'rear-nonsticky t
+                                      'pimacs-ui--line-overflow tail)))
+              (setq pending end))
+            (setq start (if newline (1+ newline) length)
+                  available limit
+                  overflow nil)))
+        (when (< pending length)
+          (insert (substring text pending)))))))
+
+(defun pimacs-ui--delete-output-suffix (count)
+  (while (> count 0)
+    (if-let* ((overflow (pimacs-ui--overflow-before-point)))
+        (if (>= count (car overflow))
+            (progn
+              (cl-decf count (car overflow))
+              (delete-region (1- (point)) (point)))
+          (let ((chunks (cdr overflow))
+                (remaining count))
+            (while (>= remaining (length (car chunks)))
+              (cl-decf remaining (length (pop chunks))))
+            (when (> remaining 0)
+              (setq chunks (cons (substring (car chunks) 0
+                                            (- (length (car chunks)) remaining))
+                                 (cdr chunks))))
+            (pimacs-ui--set-line-overflow (cons (- (car overflow) count) chunks))
+            (setq count 0)))
+      (let* ((end (point))
+             (floor (max (point-min) (- end count)))
+             (start (or (previous-single-property-change
+                         end 'pimacs-ui--line-overflow nil floor)
+                        floor)))
+        (delete-region start end)
+        (cl-decf count (- end start))))))
+
+(defun pimacs--insert-error (text)
+  (pimacs-ui--insert-output (propertize text 'face 'pimacs-error-face)))
 
 (defface pimacs-chat-role-face
   '((t :inherit font-lock-builtin-face))

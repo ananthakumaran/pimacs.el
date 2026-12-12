@@ -452,23 +452,33 @@ with the message plist to insert the custom message content."
     (error "Renderer replace-suffix operation requires a non-negative integer: %S" count))
   (unless (stringp text)
     (error "Renderer replace-suffix operation requires a string: %S" text))
-  (let* ((content-begin (pimacs-render-context-content-begin context))
+  (let* ((content-begin (marker-position (pimacs-render-context-content-begin context)))
          (content-end (pimacs-render-context-content-end context))
          (end-position (marker-position content-end)))
-    (when (> count (- end-position (marker-position content-begin)))
+    (when (> count (pimacs-render-context-rendered-length context))
       (error "Renderer replace-suffix operation exceeds the content range: %S" count))
-    (let* ((start-position (- end-position count))
-           (prefix-length
-            (pimacs--buffer-string-common-prefix-length
-             (current-buffer) start-position end-position text))
+    (let* ((start-position (max content-begin (- end-position count)))
+           ;; A context can start after a clip marker on the same line.
+           (probe-start (max (point-min) (min start-position (1- end-position))))
+           (clipped (and (> count 0)
+                         (text-property-not-all probe-start end-position
+                                                'pimacs-ui--line-overflow nil)))
+           (prefix-length (if clipped
+                              0
+                            (pimacs--buffer-string-common-prefix-length
+                             (current-buffer) start-position end-position text)))
            (replacement-start (+ start-position prefix-length)))
       (pimacs--with-point-transaction
           (replacement-start end-position)
           (replacement-start (pimacs-render-context-content-end context))
           :align-end
-        (delete-region replacement-start end-position)
-        (goto-char replacement-start)
-        (insert (substring text prefix-length))
+        (if clipped
+            (progn
+              (goto-char end-position)
+              (pimacs-ui--delete-output-suffix count))
+          (delete-region replacement-start end-position)
+          (goto-char replacement-start))
+        (pimacs-ui--insert-output (substring text prefix-length))
         (set-marker content-end (point))
         (cl-incf (pimacs-render-context-rendered-length context)
                  (- (length text) count))))))
@@ -484,7 +494,7 @@ with the message plist to insert the custom message content."
            (buffer (current-buffer))
            (after-insert (plist-get (cddr operation) :after-insert))
            (data (plist-get (cddr operation) :data)))
-       (insert text)
+       (pimacs-ui--insert-output text)
        (set-marker (pimacs-render-context-content-end context) (point))
        (cl-incf (pimacs-render-context-rendered-length context) (length text))
        (when after-insert
@@ -498,13 +508,12 @@ with the message plist to insert the custom message content."
     (`(:delete ,count)
      (unless (and (integerp count) (>= count 0))
        (error "Renderer delete operation requires a non-negative integer: %S" operation))
-     (let* ((content-begin (pimacs-render-context-content-begin context))
-            (content-end (pimacs-render-context-content-end context))
-            (end-position (marker-position content-end)))
-       (when (> count (- end-position (marker-position content-begin)))
-         (error "Renderer delete operation exceeds the content range: %S" operation))
-       (delete-region (- end-position count) end-position)
-       (set-marker content-end (- end-position count))
+     (when (> count (pimacs-render-context-rendered-length context))
+       (error "Renderer delete operation exceeds the content range: %S" operation))
+     (let ((content-end (pimacs-render-context-content-end context)))
+       (goto-char content-end)
+       (pimacs-ui--delete-output-suffix count)
+       (set-marker content-end (point))
        (cl-decf (pimacs-render-context-rendered-length context) count)))
     (`(:replace-suffix ,count ,text)
      (pimacs--render-replace-suffix context count text))
@@ -905,7 +914,7 @@ not already inside the editable input."
      (when-let* ((text (pimacs--json-get item :text)))
        (if markdown-p
            (pimacs--render-insert pimacs-markdown-renderer text nil)
-         (insert text))))
+         (pimacs-ui--insert-output text))))
     ("image"
      (when-let* ((image (pimacs--create-image item)))
        (insert "\n")
@@ -915,7 +924,7 @@ not already inside the editable input."
      (when-let* ((thinking (pimacs--json-get item :thinking)))
        (pimacs--thinking-insert thinking nil)))
     (_
-     (insert (prin1-to-string item)))))
+     (pimacs-ui--insert-output (prin1-to-string item)))))
 
 (defun pimacs--insert-content (content &optional markdown-p)
   (pimacs--docontent (item content)
@@ -957,11 +966,11 @@ not already inside the editable input."
 
 (defun pimacs--insert-model-change (provider model-id)
   (pimacs-section--create-section 'model pimacs-section--root-section
-    (insert (format "Switched to model: (%s) %s" provider model-id))))
+    (pimacs-ui--insert-output (format "Switched to model: (%s) %s" provider model-id))))
 
 (defun pimacs--insert-thinking-level-change (level)
   (pimacs-section--create-section 'thinking-level pimacs-section--root-section
-    (insert (format "Thinking level set to: %s" level))))
+    (pimacs-ui--insert-output (format "Thinking level set to: %s" level))))
 
 (defun pimacs--insert-compaction (summary tokens-before)
   (let ((header (format "**Compacted from %s tokens**\n"
@@ -972,7 +981,7 @@ not already inside the editable input."
 
 (defun pimacs--insert-session-info (name)
   (pimacs-section--create-section 'info pimacs-section--root-section
-    (insert (format "Session renamed to: %s" name))))
+    (pimacs-ui--insert-output (format "Session renamed to: %s" name))))
 
 (defun pimacs--insert-custom-message (message)
   (let ((display (plist-get message :display))
@@ -1270,9 +1279,11 @@ not already inside the editable input."
          (let ((text (pimacs--json-get item :text)))
            (when (and (stringp text) (not (string-empty-p text)))
              (pcase-let ((`(,clean-text . ,truncated-line) (pimacs--extract-truncation-notice text)))
-               (insert (pimacs--render-content (pimacs--expand-file-name path (pimacs--project-root)) clean-text))
+               (pimacs-ui--insert-output
+                (pimacs--render-content (pimacs--expand-file-name path (pimacs--project-root))
+                                        clean-text))
                (when truncated-line
-                 (insert truncated-line))))))
+                 (pimacs-ui--insert-output truncated-line))))))
         ("image"
          (when-let* ((image (pimacs--create-image item)))
            (insert "\n")
@@ -1298,7 +1309,7 @@ not already inside the editable input."
     (pimacs--insert-file-link path (pimacs--project-root))
     (when (not (string-empty-p content))
       (insert "\n")
-      (insert (pimacs--render-content path content)))))
+      (pimacs-ui--insert-output (pimacs--render-content path content)))))
 
 (defun pimacs--insert-write-result (content _details _args)
   (pimacs--insert-content content))
@@ -1324,10 +1335,10 @@ not already inside the editable input."
 (defun pimacs--insert-edit-result (content details _args)
   (when-let* ((patch (or (pimacs--json-get details :patch)
                          (pimacs--json-get details :diff))))
-    (insert (pimacs--render-diff patch)))
+    (pimacs-ui--insert-output (pimacs--render-diff patch)))
   (let ((text (pimacs--content-text content)))
     (when (not (string-empty-p text))
-      (insert (format "\n\n%s" text)))))
+      (pimacs-ui--insert-output (format "\n\n%s" text)))))
 
 (defun pimacs--visit-edit-call (args)
   (when-let* ((path (pimacs--json-get args :path)))
@@ -1349,15 +1360,19 @@ not already inside the editable input."
   (if-let* ((path-start (and full-output-path
                              (string-match (regexp-quote full-output-path) text))))
       (progn
-        (insert (substring text 0 path-start))
-        (pimacs--insert-file-link full-output-path (pimacs--project-root))
-        (insert (substring text (+ path-start (length full-output-path)))))
-    (insert text)))
+        (pimacs-ui--insert-output (substring text 0 path-start))
+        (let ((available (pimacs-ui--remaining-line-length)))
+          (if (or (pimacs-ui--overflow-before-point)
+                  (and available (> (length full-output-path) available)))
+              (pimacs-ui--insert-output full-output-path)
+            (pimacs--insert-file-link full-output-path (pimacs--project-root))))
+        (pimacs-ui--insert-output (substring text (+ path-start (length full-output-path)))))
+    (pimacs-ui--insert-output text)))
 
 ;; codemode
 (defun pimacs--insert-codemode-args (args)
   (when-let* ((code (pimacs--json-get args :code)))
-    (insert (pimacs--render-content "codemode.js" code))))
+    (pimacs-ui--insert-output (pimacs--render-content "codemode.js" code))))
 
 (defun pimacs--insert-codemode-result (content details _args)
   (let* ((content (pimacs--content-normalize content))
@@ -1384,7 +1399,7 @@ not already inside the editable input."
                  'help-echo (format "Timeout: %s seconds" timeout))
      'shadow))
   (when-let* ((command (pimacs--json-get args :command)))
-    (insert (pimacs--render-content "tmp.sh" command))))
+    (pimacs-ui--insert-output (pimacs--render-content "tmp.sh" command))))
 
 (defun pimacs--insert-bash-result (content details _args)
   (let* ((exit-code (plist-get details :exitCode))
@@ -1407,19 +1422,19 @@ not already inside the editable input."
         (literal (eq (plist-get args :literal) t))
         (context (pimacs--json-get args :context))
         (limit (pimacs--json-get args :limit)))
-    (insert (propertize (format "/%s/" pattern) 'face 'font-lock-string-face))
+    (pimacs-ui--insert-output (propertize (format "/%s/" pattern) 'face 'font-lock-string-face))
     (when path
-      (insert (format " in %s" (abbreviate-file-name path))))
+      (pimacs-ui--insert-output (format " in %s" (abbreviate-file-name path))))
     (when glob
-      (insert (format " (%s)" glob)))
+      (pimacs-ui--insert-output (format " (%s)" glob)))
     (when ignore-case
-      (insert " --ignore-case"))
+      (pimacs-ui--insert-output " --ignore-case"))
     (when literal
-      (insert " --literal"))
+      (pimacs-ui--insert-output " --literal"))
     (when context
-      (insert (format " -C %d" context)))
+      (pimacs-ui--insert-output (format " -C %d" context)))
     (when limit
-      (insert (format " limit %d" limit)))))
+      (pimacs-ui--insert-output (format " limit %d" limit)))))
 
 (defconst pimacs--grep-line-regexp "^\\(.*\\):\\([0-9]+\\): \\(.*\\)$")
 (defconst pimacs--grep-line-alt-regexp "^\\(.*\\)\\([-:]\\)\\([0-9]+\\)\\([-:] ?\\)\\(.*\\)$")
@@ -1456,7 +1471,7 @@ not already inside the editable input."
          (fontify (and pattern (not (string-empty-p pattern))))
          (regexp (and fontify (pimacs--grep-pattern-regexp pattern literal)))
          (begin (point)))
-    (insert result-text)
+    (pimacs-ui--insert-output result-text)
     (when fontify
       (let ((end (point)))
         (save-restriction
@@ -1501,11 +1516,11 @@ not already inside the editable input."
   (let ((pattern (plist-get args :pattern))
         (path (pimacs--json-get args :path))
         (limit (pimacs--json-get args :limit)))
-    (insert (propertize (format "/%s/" pattern) 'face 'font-lock-string-face))
+    (pimacs-ui--insert-output (propertize (format "/%s/" pattern) 'face 'font-lock-string-face))
     (when path
-      (insert (format " in %s" (abbreviate-file-name path))))
+      (pimacs-ui--insert-output (format " in %s" (abbreviate-file-name path))))
     (when limit
-      (insert (format " limit %d" limit)))))
+      (pimacs-ui--insert-output (format " limit %d" limit)))))
 
 (defun pimacs--insert-find-result (content _details _args)
   (pimacs--insert-content content))
@@ -1513,9 +1528,9 @@ not already inside the editable input."
 ;; ls
 (defun pimacs--insert-ls-args (args)
   (when-let* ((path (pimacs--json-get args :path)))
-    (insert (abbreviate-file-name path)))
+    (pimacs-ui--insert-output (abbreviate-file-name path)))
   (when-let* ((limit (pimacs--json-get args :limit)))
-    (insert (format " limit %d" limit))))
+    (pimacs-ui--insert-output (format " limit %d" limit))))
 
 (defun pimacs--insert-ls-result (content _details _args)
   (pimacs--insert-content content))
@@ -1533,8 +1548,8 @@ not already inside the editable input."
   (if-let* ((inserter (pimacs--alist-get-equal tool-name pimacs-insert-tool-args-functions)))
       (funcall inserter args)
     (when args
-      (insert (pimacs--render-content nil (format "%S" args)
-                                      #'emacs-lisp-mode)))))
+      (pimacs-ui--insert-output
+       (pimacs--render-content nil (format "%S" args) #'emacs-lisp-mode)))))
 
 (defun pimacs--insert-tool-call (section tool-name args &optional replace in-progress)
   "Insert a tool call into SECTION for TOOL-NAME with ARGS.
@@ -1672,9 +1687,9 @@ Pi persists child metadata, not results."
           (pimacs--widget-save-excursion
             (if append-p
                 (pimacs-section--append-section result-section
-                  (insert (substring new-text (length prev-text))))
+                  (pimacs-ui--insert-output (substring new-text (length prev-text))))
               (pimacs-section--replace-section result-section
-                (insert new-text)))
+                (pimacs-ui--insert-output new-text)))
             (setf (pimacs-tool-call-prev-text entry) new-text)))))))
 
 (defun pimacs--handle-bash-execution-update (event)
@@ -1687,12 +1702,12 @@ Pi persists child metadata, not results."
         (pimacs--widget-save-excursion
           (if result-section
               (pimacs-section--append-section result-section
-                (insert delta))
+                (pimacs-ui--insert-output delta))
             (setf (pimacs-tool-call-result-section entry)
                   (pimacs-section--create-section 'tool-result call-section
                     :info (make-pimacs-section-tool-result-info
                            :tool-name "bash" :args (pimacs-tool-call-args entry))
-                    (insert delta)))))))))
+                    (pimacs-ui--insert-output delta)))))))))
 
 (defun pimacs--handle-tool-execution-end (event)
   (let* ((tool-call-id (plist-get event :toolCallId))
@@ -1759,11 +1774,11 @@ Pi persists child metadata, not results."
           (dolist (item steering)
             (insert "\n")
             (pimacs-section--insert-chrome "Steering" 'pimacs-queue-steering-face)
-            (insert "   " item))
+            (pimacs-ui--insert-output (concat "   " item)))
           (dolist (item follow-up)
             (insert "\n")
             (pimacs-section--insert-chrome "Follow-up" 'pimacs-queue-follow-up-face)
-            (insert "  " item)))))))
+            (pimacs-ui--insert-output (concat "  " item))))))))
 
 (defun pimacs--handle-compaction-end (event)
   (let* ((result (pimacs--json-get event :result))
@@ -1786,7 +1801,7 @@ Pi persists child metadata, not results."
                 (_ 'pimacs-notify-info-face))))
     (pimacs--widget-save-excursion
       (pimacs-section--create-section 'notify pimacs-section--root-section
-        (insert (propertize message 'face face))))))
+        (pimacs-ui--insert-output (propertize message 'face face))))))
 
 (defun pimacs--handle-notify (event)
   (pimacs--notify (plist-get event :message)
@@ -1908,7 +1923,7 @@ Pi persists child metadata, not results."
       (pimacs-section--create-section 'confirm pimacs-section--root-section
         (insert (propertize (format "%s:" title) 'face 'pimacs-chat-title-face))
         (insert "\n")
-        (insert (propertize message 'face 'pimacs-notify-info-face))))
+        (pimacs-ui--insert-output (propertize message 'face 'pimacs-notify-info-face))))
     (pimacs--handle-extension-ui-prompt
      event
      (lambda ()

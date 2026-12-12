@@ -536,6 +536,58 @@
       (put-text-property 4 6 'pimacs-test-property 'two string)
       (should (= (common-prefix buffer-text string) 4)))))
 
+(ert-deftest pimacs-output-clips-only-long-lines ()
+  (with-temp-buffer
+    (let ((pimacs-max-line-length 4))
+      (pimacs-ui--insert-output (propertize "short\n\néééé\nabcdef\na" 'face 'bold))
+      (should (equal (buffer-string) "shor…\n\néééé\nabcd…\na"))
+      (should (eq (get-text-property (point-min) 'face) 'bold))
+      (should-not (button-at (+ (point-min) 5))))
+    (let ((pimacs-max-line-length nil))
+      (pimacs-ui--insert-output "bcdefgh")
+      (should (string-suffix-p "\nabcdefgh" (buffer-string))))))
+
+(ert-deftest pimacs-output-preserves-streamed-logical-suffixes ()
+  (with-temp-buffer
+    (let ((pimacs-max-line-length 4)
+          (context (pimacs--render-create-context)))
+      (pimacs--render-apply-operations context '((:append "abcd")))
+      (should (equal (buffer-string) "abcd"))
+      (pimacs--render-apply-operations context '((:append "ef") (:append "ghi\nxy")))
+      (should (equal (buffer-string) "abcd…\nxy"))
+      (pimacs--render-apply-operations context '((:replace-suffix 4 "!\n123456")))
+      (should (equal (buffer-string) "abcd…\n1234…"))
+      (should (equal (button-get (button-at (+ (point-min) 4)) 'pimacs-ui--line-overflow)
+                     '(5 "!" "gh" "ef")))
+      (should (= (pimacs-render-context-rendered-length context) 16))
+      (pimacs--render-apply-operations context '((:delete 12)))
+      (should (equal (buffer-string) "abcd"))
+      (should (= (pimacs-render-context-rendered-length context) 4)))))
+
+(ert-deftest pimacs-output-opens-full-line-with-soft-wrapping ()
+  (let ((pimacs-max-line-length 4)
+        (text (concat (make-string 251 ?é) "!"))
+        viewer)
+    (unwind-protect
+        (with-temp-buffer
+          (pimacs-ui--insert-output (substring text 0 100))
+          (pimacs-ui--insert-output (concat (substring text 100) "\nnext"))
+          (goto-char (+ (point-min) 4))
+          (should (eq (key-binding (kbd "RET")) #'push-button))
+          (cl-letf (((symbol-function 'pop-to-buffer) (lambda (buffer) (setq viewer buffer))))
+            (push-button))
+          (with-current-buffer viewer
+            (should (derived-mode-p 'pimacs-full-line-mode))
+            (should buffer-read-only)
+            (should word-wrap)
+            (should-not truncate-lines)
+            (should (equal (buffer-string) text))
+            (should (eq (key-binding (kbd "q")) #'quit-window))
+            (should (eq (lookup-key pimacs-full-line-mode-map (kbd "w"))
+                        (lookup-key special-mode-map (kbd "w"))))))
+      (when (buffer-live-p viewer)
+        (kill-buffer viewer)))))
+
 (ert-deftest pimacs--render-apply-operations-replaces-suffix ()
   (with-temp-buffer
     (let* ((context (pimacs--render-create-context))
@@ -575,6 +627,7 @@
 (ert-deftest pimacs--render-point-aligns-only-changed-tail ()
   (with-temp-buffer
     (let* ((context (pimacs--render-create-context))
+           (pimacs-max-line-length nil)
            (prefix (make-string 12926 ?x))
            (initial (concat prefix "old tail"))
            (align-point (symbol-function 'pimacs--align-point))
@@ -1351,6 +1404,31 @@
                      ("thinking_delta" 0 "cd" "assistant")
                      ("text_delta" 1 "ef" "assistant"))))
     (should (equal (plist-get (plist-get first :assistantMessageEvent) :delta) "a"))))
+
+(ert-deftest pimacs-output-clips-streamed-chat-without-touching-prompt ()
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'pimacs--fetch-commands) #'ignore))
+      (pimacs-chat-mode))
+    (let ((pimacs-max-line-length 15)
+          (pimacs-markdown-renderer #'pimacs--render-markdown-default)
+          (prompt (make-string 100 ?p)))
+      (widget-value-set pimacs--prompt-widget prompt)
+      (widget-setup)
+      (dolist (delta '("abcd" "efgh" "ij" "\nnext"))
+        (pimacs--handle-message-update
+         `(:assistantMessageEvent (:type "text_delta" :delta ,delta :contentIndex 0))))
+      (let ((section (pimacs-content-section-section (gethash 0 pimacs--content-sections))))
+        (goto-char (pimacs-section-beginning section))
+        (should (looking-at-p "assistant> abcd…\nnext"))
+        (search-forward "…")
+        (backward-char)
+        (should (eq (key-binding (kbd "RET")) #'push-button))
+        (should (equal (button-get (button-at (point)) 'pimacs-ui--line-overflow)
+                       '(6 "ij" "efgh"))))
+      (pimacs--handle-message-end
+       '(:message (:role "assistant" :content ((:type "text" :text "abcdefghij\nnext")))))
+      (should (string-match-p "assistant> abcd…\nnext" (buffer-string)))
+      (should (equal (widget-value pimacs--prompt-widget) prompt)))))
 
 (ert-deftest pimacs--markdown-renderer-lifecycle ()
   (with-temp-buffer
@@ -2263,7 +2341,7 @@
                    (result (pimacs-section--create-section 'tool-result call
                              (insert (car case))))
                    (entry (make-pimacs-tool-call :call-section call :result-section result
-                                                :tool-name "codemode" :prev-text (car case)))
+                                                 :tool-name "codemode" :prev-text (car case)))
                    (event (list :toolCallId "progress" :partialResult
                                 (list :content (unless (string-empty-p (cadr case))
                                                  (list (list :type "text" :text (cadr case))))

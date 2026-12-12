@@ -817,7 +817,7 @@ If NEW-BUFFER is non-nil, create a separate chat."
         (insert "\n…\n"))
       (let ((beginning (point)))
         (cl-loop for index from (car range) to (cdr range)
-                 do (insert (aref lines index))
+                 do (pimacs-ui--insert-output (aref lines index))
                  unless (= index (cdr range))
                  do (insert "\n"))
         (pimacs--fontify-grep-matches

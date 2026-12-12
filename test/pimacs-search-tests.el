@@ -26,6 +26,18 @@
     (pimacs-search--set-status "Search complete")
     (should (= (point) (+ (pimacs-section-beginning pimacs-search--status-section) 5)))))
 
+(ert-deftest pimacs-search-preview-clips-long-lines ()
+  (with-temp-buffer
+    (pimacs-search-mode)
+    (let ((pimacs-max-line-length 5)
+          (inhibit-read-only t)
+          (context (make-pimacs-search-render-context :regexp "hit")))
+      (pimacs-search--insert-text-preview ["a hit past the limit" "short"] '((0 . 1)) context)
+      (should (equal (buffer-string) "a hit…\nshort"))
+      (should (eq (get-text-property 3 'face) 'pimacs-grep-match-face))
+      (goto-char (+ (point-min) 5))
+      (should (eq (key-binding (kbd "RET")) #'push-button)))))
+
 (ert-deftest pimacs-search-resume-new-buffer-passes-new-buffer-option ()
   (with-temp-buffer
     (setq pimacs-search--session-metadata (make-hash-table :test 'equal))

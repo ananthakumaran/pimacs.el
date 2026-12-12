@@ -235,10 +235,6 @@ BODY must not modify the input field; retained undo entries must belong to it."
      ((consp x) (pimacs--join (cdr x) join-char))
      (t ""))))
 
-(defun pimacs--insert-error (text)
-  "Insert TEXT with `pimacs-error-face'."
-  (insert (propertize text 'face 'pimacs-error-face)))
-
 (defun pimacs--visit-file (result &optional other-window)
   (let ((file (plist-get result :file))
         (line (plist-get result :line))
