@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.11.0 - 2026-12-20
+
+### Added
+
+- Clip long lines in chat output and search previews at 2,000 characters by default. Open the ellipsis to view the full text, or configure `pimacs-max-line-length` to change or disable clipping.
+
+### Changed
+
+- `pimacs-switch-chat` switches buffers in the current window instead of popping to another window.
+- Avoid unnecessary view updates when tool output has not changed.
+
+### Fixed
+
+- Ignore invalid placeholder values in agent responses.
+- Preserve section invariants during updates.
+
 ## v0.10.0 - 2026-11-01
 
 ### Added
