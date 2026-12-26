@@ -1530,6 +1530,25 @@
         (pimacs-render-pending-history)
         (should (equal (custom-messages) expected))))))
 
+(ert-deftest pimacs-hook-compaction ()
+  (pimacs-with-integration-project "hook-compaction"
+    (cl-labels ((check-transcript ()
+                  (pimacs--with-chat-buffer
+                    (let* ((children (pimacs-section-children pimacs-section--root-section))
+                           (types (mapcar #'pimacs-section-type children)))
+                      (should (memq 'assistant types))
+                      (should (equal (seq-filter (lambda (type) (memq type '(user compact custom))) types)
+                                     '(user compact custom)))
+                      (should (string-search "Compaction summary from the turn hook." (buffer-string)))
+                      (should (string-search "Message appended after compaction." (buffer-string)))))))
+      (pimacs-send-prompt-and-wait "Reply with exactly 'compact-ok'. Do not use any tools.")
+      (check-transcript)
+      (let (refreshed)
+        (pimacs-refresh-session (lambda () (setq refreshed t)))
+        (pimacs-wait-until (lambda () refreshed))
+        (pimacs-render-pending-history))
+      (check-transcript))))
+
 (ert-deftest pimacs-extension-ui ()
   (pimacs-with-integration-project "extension-ui"
     (setq-local pimacs-header-line-format

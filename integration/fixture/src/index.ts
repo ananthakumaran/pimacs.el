@@ -349,6 +349,17 @@ function registerCacheWarmCommand(pi: ExtensionAPI) {
   });
 }
 
+function appendAtTurnEnd(pi: ExtensionAPI, entries: readonly unknown[]) {
+  // The fixture's locked Pi types predate return values from turn_end.
+  const appendEntries: (event: TurnEndEvent) => void = (event) => {
+    if (!("entries" in event) || !Array.isArray(event.entries)) {
+      throw new Error("This fixture requires turn boundary drafts");
+    }
+    return { entries: [...event.entries, ...entries] };
+  };
+  pi.on("turn_end", appendEntries);
+}
+
 function registerCustomMessageFixture(pi: ExtensionAPI) {
   pi.registerCommand("fixture-custom-message", {
     description: "Send a regular custom message without starting a turn.",
@@ -361,32 +372,20 @@ function registerCustomMessageFixture(pi: ExtensionAPI) {
     },
   });
 
-  // The fixture's locked Pi types predate return values from turn_end.
-  const appendMessages: (event: TurnEndEvent) => void = (event) => {
-    if (!("entries" in event) || !Array.isArray(event.entries)) {
-      throw new Error(
-        "The custom-message fixture requires turn boundary drafts",
-      );
-    }
-    return {
-      entries: [
-        ...event.entries,
-        {
-          type: "custom_message",
-          customType: "fixture",
-          content: "Visible appended custom message.",
-          display: true,
-        },
-        {
-          type: "custom_message",
-          customType: "fixture",
-          content: "Hidden appended custom message.",
-          display: false,
-        },
-      ],
-    };
-  };
-  pi.on("turn_end", appendMessages);
+  appendAtTurnEnd(pi, [
+    {
+      type: "custom_message",
+      customType: "fixture",
+      content: "Visible appended custom message.",
+      display: true,
+    },
+    {
+      type: "custom_message",
+      customType: "fixture",
+      content: "Hidden appended custom message.",
+      display: false,
+    },
+  ]);
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -396,6 +395,22 @@ export default async function (pi: ExtensionAPI) {
 
   if (scenario === "appended-custom-messages") {
     registerCustomMessageFixture(pi);
+  }
+
+  if (scenario === "hook-compaction") {
+    appendAtTurnEnd(pi, [
+      {
+        type: "compaction",
+        summary: "Compaction summary from the turn hook.",
+        firstKeptEntryId: null,
+      },
+      {
+        type: "custom_message",
+        customType: "fixture",
+        content: "Message appended after compaction.",
+        display: true,
+      },
+    ]);
   }
 
   const { gates, port } = await initialize();

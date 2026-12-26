@@ -1811,6 +1811,9 @@ Pi persists child metadata, not results."
                 (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
            (pimacs--widget-save-excursion
              (pimacs--cache-insert-warming-notice notice)))))
+      ("compaction"
+       (pimacs--widget-save-excursion
+         (pimacs--render-session-entry entry)))
       ("custom_message"
        (when-let* ((timestamp (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
          (setq pimacs--last-message-time timestamp))
