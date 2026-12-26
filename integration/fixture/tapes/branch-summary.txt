@@ -1,0 +1,44 @@
+Switched to model: (fixture) gemma4:12b
+
+Thinking level set to: low
+
+user> Reply with exactly 'shared'. Do not use any tools.
+
+assistant> The user wants me to reply with exactly "shared" and specifically instructed not to use any tools.
+
+Plan:
+1. Reply with "shared".
+
+assistant> shared
+
+branch> The user explored a different conversation branch before returning here.
+Summary of that exploration:
+
+Goal
+The user wanted the assistant to provide a specific literal response ("abandoned") without using any tools.
+
+Constraints & Preferences
+▪ Respond exactly with 'abandoned'.
+▪ Do not use any tools.
+
+Progress
+Done
+▪ [x] The assistant responded with "abandoned" as requested.
+
+In Progress
+▪ [ ] (none)
+
+Blocked
+▪ (none)
+
+Key Decisions
+▪ Literal Response: The user mandated a specific keyword only, bypassing standard interactive processing.
+
+Next Steps
+1. No further steps; the request was fulfilled.
+
+Resumed session
+
+
+ user> 
+  

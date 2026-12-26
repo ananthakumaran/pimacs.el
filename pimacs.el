@@ -2791,6 +2791,11 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
       ("compaction"
        (pimacs--insert-compaction (plist-get entry :summary)
                                   (plist-get entry :tokensBefore)))
+      ("branch_summary"
+       (when-let* ((summary (pimacs--json-get entry :summary)))
+         (pimacs-section--create-section 'branch-summary pimacs-section--root-section
+           (pimacs-ui--insert-role-prefix "branch")
+           (pimacs--render-insert pimacs-markdown-renderer summary nil))))
       ("model_change"
        (pimacs--insert-model-change (plist-get entry :provider)
                                     (plist-get entry :modelId)))
@@ -2976,7 +2981,7 @@ If FULL-HISTORY is non-nil, bypass the rendering limit for this refresh only."
       (pimacs--send-command
        "get_entries" '()
        (pimacs--on-response-success-callback resp
-         (let ((entries (plist-get (plist-get resp :data) :entries)))
+         (let ((entries (pimacs-session-branch-entries (plist-get resp :data))))
            (pimacs--widget-save-excursion
              (pimacs--clear-sections)
              (pimacs--render-session-history entries limit)))

@@ -184,6 +184,17 @@ Native paths are resolved on the project host."
         (mapcar #'pimacs-session-read-record
                 (pimacs-session-recent-files directory recursive limit))))
 
+(defun pimacs-session-branch-entries (data)
+  (let ((entries (plist-get data :entries)))
+    (if (not (plist-member data :leafId))
+        entries
+      (let ((id (pimacs--json-get data :leafId))
+            branch)
+        (dolist (entry (reverse entries) branch)
+          (when (and id (equal id (plist-get entry :id)))
+            (push entry branch)
+            (setq id (pimacs--json-get entry :parentId))))))))
+
 (defun pimacs-session-tree (records)
   (let ((by-path (make-hash-table :test 'equal))
         (children (make-hash-table :test 'equal))

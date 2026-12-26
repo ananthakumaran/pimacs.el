@@ -1549,6 +1549,36 @@
         (pimacs-render-pending-history))
       (check-transcript))))
 
+(ert-deftest pimacs-branch-summary ()
+  (pimacs-with-integration-project "branch-summary"
+    (let ((shared "Reply with exactly 'shared'. Do not use any tools.")
+          (abandoned "Reply with exactly 'abandoned'. Do not use any tools."))
+      (pimacs-send-prompt-and-wait shared)
+      (pimacs-send-prompt-and-wait abandoned)
+      (pimacs-wait-for-agent-event
+          (lambda (event)
+            (and (equal (plist-get event :type) "extension_ui_request")
+                 (equal (plist-get event :message) "Branch summary ready.")))
+        (pimacs-send-prompt "/fixture-summarize-branch"))
+      (let (resumed)
+        (pimacs--with-chat-buffer
+          (let* ((response (pimacs--send-command-sync "get_state" '()))
+                 (session-file (pimacs--plist-get response :data :sessionFile)))
+            (should session-file)
+            (pimacs--switch-session session-file "Resumed session" (lambda () (setq resumed t)))))
+        (pimacs-wait-until (lambda () resumed)))
+      (pimacs-render-pending-history)
+      (pimacs--with-chat-buffer
+        (let* ((summary (pimacs-section--find-section '(branch-summary) pimacs-section--root-section))
+               (text (buffer-string)))
+          (should summary)
+          (should-not (equal (string-trim (buffer-substring-no-properties
+                                           (pimacs-section-beginning summary)
+                                           (pimacs-section-end summary)))
+                             "branch>"))
+          (should (string-match-p (concat "^user> " (regexp-quote shared)) text))
+          (should-not (string-match-p (concat "^user> " (regexp-quote abandoned)) text)))))))
+
 (ert-deftest pimacs-extension-ui ()
   (pimacs-with-integration-project "extension-ui"
     (setq-local pimacs-header-line-format

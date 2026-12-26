@@ -9,6 +9,17 @@
   (with-temp-file file
     (insert contents)))
 
+(ert-deftest pimacs-session-branch-entries-follows-the-active-leaf ()
+  (let ((entries '((:id "root" :parentId json-null)
+                   (:id "old" :parentId "root")
+                   (:id "summary" :parentId "root" :type "branch_summary")
+                   (:id "later" :parentId "old"))))
+    (should (equal (mapcar (lambda (entry) (plist-get entry :id))
+                           (pimacs-session-branch-entries (list :entries entries :leafId "summary")))
+                   '("root" "summary")))
+    (should-not (pimacs-session-branch-entries (list :entries entries :leafId 'json-null)))
+    (should (eq (pimacs-session-branch-entries (list :entries entries)) entries))))
+
 (ert-deftest pimacs-session-project-directory-encodes-project-root ()
   (should
    (equal (pimacs-session-project-directory "/tmp/sessions/" "/home/user/project/")

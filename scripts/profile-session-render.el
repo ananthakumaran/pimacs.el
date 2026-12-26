@@ -15,7 +15,7 @@
       (unless (zerop status)
         (error "get_entries failed for %s: %s" session-file (buffer-string))))
     (goto-char (point-min))
-    (plist-get (plist-get (pimacs--json-read-object) :data) :entries)))
+    (pimacs-session-branch-entries (plist-get (pimacs--json-read-object) :data))))
 
 (defun pimacs-render-profile--create-buffer (index)
   (let ((buffer (generate-new-buffer (format " *pimacs-render-profile-%d*" index))))

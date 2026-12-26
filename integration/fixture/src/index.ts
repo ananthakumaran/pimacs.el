@@ -413,6 +413,31 @@ export default async function (pi: ExtensionAPI) {
     ]);
   }
 
+  if (scenario === "branch-summary") {
+    pi.registerCommand("fixture-summarize-branch", {
+      description: "Navigate back to the last prompt and summarize its branch.",
+      handler: async (_args, ctx) => {
+        const target = ctx.sessionManager
+          .getBranch()
+          .findLast(
+            (entry) =>
+              entry.type === "message" && entry.message.role === "user",
+          );
+        if (!target) {
+          throw new Error("There is no user message to branch from");
+        }
+        const { cancelled } = await ctx.navigateTree(target.id, {
+          summarize: true,
+          customInstructions:
+            "Summarize the abandoned turn in one short sentence.",
+        });
+        if (!cancelled) {
+          ctx.ui.notify("Branch summary ready.", "info");
+        }
+      },
+    });
+  }
+
   const { gates, port } = await initialize();
 
   if (!getGlobalStore()[PROXAY_HANDLERS_KEY]) {
