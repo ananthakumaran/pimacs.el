@@ -593,6 +593,20 @@ supported UI methods when running in RPC mode.  See the
 @uref{https://pi.dev/docs/latest/extensions, Pi extension documentation} for
 the full extension API.
 
+Pi extensions can persist transcript-only entries with @code{pi.appendEntry()}.
+Pimacs keeps these entries hidden unless you register an Emacs Lisp inserter
+for their @code{customType} in @code{pimacs-insert-custom-entry-functions}.
+The inserter receives the full entry plist and inserts the section body at
+point.  It runs both when the entry is appended and when session history is
+restored.  For example, to show a @code{status-card} entry with a title:
+
+@lisp
+(add-to-list 'pimacs-insert-custom-entry-functions
+             '("status-card" .
+               (lambda (entry)
+                 (insert (plist-get (plist-get entry :data) :title)))))
+@end lisp
+
 @node Keybindings
 @chapter Keybindings
 

@@ -1884,6 +1884,43 @@
                    (:type "message" :message (:role "assistant" :content "done")))))
     (should (eq (pimacs--history-limit-entries entries 2) (nthcdr 2 entries)))))
 
+(ert-deftest pimacs-custom-entry-inserters-run-live-and-on-resume ()
+  (with-temp-buffer
+    (pimacs-section--create-root-section)
+    (pimacs-tests--setup-chat-widgets)
+    (setq pimacs--tool-calls (make-hash-table :test 'equal)
+          pimacs--bash-executions (make-hash-table :test 'equal)
+          pimacs--content-sections (make-hash-table :test 'eql))
+    (let* ((before '(:type "message" :message (:role "user" :content "before")))
+           (after '(:type "message" :message (:role "user" :content "after")))
+           (entry '(:type "custom" :customType "status-card" :id "card"
+                          :timestamp "2026-12-26T12:49:00Z" :data (:title "Indexed files")))
+           (hidden '(:type "custom" :customType "Status-card" :data (:title "Private state")))
+           (pimacs-section-padding "|")
+           called
+           (pimacs-insert-custom-entry-functions
+            `(("status-card" . ,(lambda (value)
+                                  (push value called)
+                                  (insert (plist-get (plist-get value :data) :title)))))))
+      (pimacs--insert-message (plist-get before :message))
+      (dolist (item (list entry hidden))
+        (pimacs--handle-entry-appended (list :type "entry_appended" :entry item)))
+      (pimacs--insert-message (plist-get after :message))
+      (should (equal called (list entry)))
+      (let ((live (buffer-substring-no-properties (point-min) (point-max))))
+        (should (string-match-p (regexp-quote "user> before|Indexed files|user> after|") live))
+        (should-not (string-match-p "Private state" live))
+        (setq called nil)
+        (pimacs--widget-save-excursion
+          (pimacs--clear-sections)
+          (pimacs--render-session-history (list before entry hidden after)))
+        (should (equal called (list entry)))
+        (should (equal live (buffer-substring-no-properties (point-min) (point-max)))))
+      (let ((sections (pimacs-section-children pimacs-section--root-section)))
+        (should (equal (mapcar #'pimacs-section-type sections) '(user custom user)))
+        (should (equal (pimacs-section-timestamp (nth 1 sections))
+                       (pimacs--parse-section-timestamp (plist-get entry :timestamp))))))))
+
 (ert-deftest pimacs--render-session-history-limits-idle-rendering-and-preserves-live-messages ()
   (with-temp-buffer
     (pimacs-section--create-root-section)

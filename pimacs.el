@@ -345,6 +345,17 @@ with the message plist to insert the custom message content."
   :type '(alist :key-type string :value-type function)
   :group 'pimacs)
 
+(defcustom pimacs-insert-custom-entry-functions nil
+  "Alist mapping custom session entry types to chat inserter functions.
+
+Each entry is (CUSTOM-TYPE . FUNCTION), keyed by the `customType' string
+passed to Pi's appendEntry API.  FUNCTION receives the full entry plist
+(including :data) and inserts the section body at point.  It runs for
+live entries and when restoring history.  Unregistered entries stay hidden.
+This does not apply to custom messages."
+  :type '(alist :key-type string :value-type function)
+  :group 'pimacs)
+
 (defcustom pimacs-send-pop-to-chat t
   "Whether to pop to the chat buffer after sending region, filename or errors."
   :type 'boolean
@@ -1816,6 +1827,8 @@ Pi persists child metadata, not results."
       ("compaction"
        (pimacs--widget-save-excursion
          (pimacs--render-session-entry entry)))
+      ("custom"
+       (pimacs--render-session-entry entry))
       ("custom_message"
        (when-let* ((timestamp (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
          (setq pimacs--last-message-time timestamp))
@@ -2806,6 +2819,12 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
                                     (plist-get entry :modelId)))
       ("thinking_level_change"
        (pimacs--insert-thinking-level-change (plist-get entry :thinkingLevel)))
+      ("custom"
+       (when-let* ((custom-type (pimacs--json-get entry :customType))
+                   (inserter (pimacs--alist-get-equal custom-type pimacs-insert-custom-entry-functions)))
+         (pimacs--widget-save-excursion
+           (pimacs-section--create-section 'custom pimacs-section--root-section
+             (funcall inserter entry)))))
       ("custom_message"
        (pimacs--insert-custom-message entry))
       ("session_info"
