@@ -49,6 +49,9 @@
     (unless (pimacs--json-null-p value)
       value)))
 
+(defun pimacs--message-role (message)
+  (or (pimacs--json-get message :role) "unknown"))
+
 (defun pimacs--remote-paths (object directory &rest key-paths)
   (when-let* ((remote (file-remote-p directory)))
     (dolist (key-path key-paths)
@@ -287,6 +290,11 @@ BODY must not modify the input field; retained undo entries must belong to it."
           (parse-iso8601-time-string timestamp)
         (error nil))
     timestamp))
+
+(defun pimacs--parse-section-timestamp (timestamp)
+  (cond
+   ((numberp timestamp) (seconds-to-time (/ timestamp 1000.0)))
+   ((stringp timestamp) (pimacs--timestamp-time timestamp))))
 
 (defun pimacs--format-timestamp (timestamp)
   (when-let* ((time (pimacs--timestamp-time timestamp)))

@@ -57,6 +57,7 @@
 (require 'pimacs-edit)
 (require 'pimacs-agent)
 (require 'pimacs-state-line)
+(require 'pimacs-cache)
 (require 'pimacs-session)
 (require 'pimacs-chat)
 (require 'pimacs-search)
@@ -617,6 +618,7 @@ their changed tail.  Other batches align against their final result."
 (pimacs--def-permanent-buffer-local pimacs--cleanup-callback-fn nil)
 (pimacs--def-permanent-buffer-local pimacs--retry-in-progress nil)
 (pimacs--def-permanent-buffer-local pimacs--commands nil)
+(pimacs--def-permanent-buffer-local pimacs--history-cache-warnings nil)
 
 (pimacs--def-permanent-buffer-local pimacs--history-render-pending nil)
 (pimacs--def-permanent-buffer-local pimacs--history-render-timer nil)
@@ -874,9 +876,6 @@ not already inside the editable input."
 
 ;;; Chat
 
-(defun pimacs--message-role (message)
-  (or (pimacs--json-get message :role) "unknown"))
-
 (defun pimacs--content-text (content)
   (let ((content (pimacs--content-normalize content)))
     (mapconcat
@@ -994,11 +993,6 @@ not already inside the editable input."
           (pimacs-section--create-section 'custom pimacs-section--root-section
             (pimacs-ui--insert-role-prefix (or custom-type "custom"))
             (pimacs--insert-content (plist-get message :content) t)))))))
-
-(defun pimacs--parse-section-timestamp (timestamp)
-  (cond
-   ((numberp timestamp) (seconds-to-time (/ timestamp 1000.0)))
-   ((stringp timestamp) (pimacs--timestamp-time timestamp))))
 
 (defun pimacs--insert-message (message)
   (let ((pimacs-section--timestamp
@@ -1248,7 +1242,9 @@ not already inside the editable input."
                       (pimacs--insert-content content t)))))))
            (setq index (1+ index))))
        ;; Cleanup tracking state
-       (clrhash pimacs--content-sections))
+       (clrhash pimacs--content-sections)
+       (when-let* ((warning (pimacs--cache-track-message message pimacs--header-line-state)))
+         (pimacs--notify warning "warning")))
       ("user"
        (pimacs--insert-user-message (plist-get message :content)))
       ("custom"
@@ -1789,6 +1785,7 @@ Pi persists child metadata, not results."
         (pimacs-section--create-section 'error pimacs-section--root-section
           (pimacs--insert-error error-message))))
      (result
+      (pimacs--cache-reset)
       (let ((summary (pimacs--json-get result :summary))
             (tokens-before (pimacs--json-get result :tokensBefore)))
         (pimacs--widget-save-excursion
@@ -2001,6 +1998,7 @@ Pi persists child metadata, not results."
 
   (pimacs--set-event-listener "queue_update" 'pimacs #'pimacs--handle-queue-update)
   (pimacs--set-event-listener "compaction_end" 'pimacs #'pimacs--handle-compaction-end)
+  (pimacs--set-event-listener "entry_appended" 'pimacs #'pimacs--handle-cache-entry-appended)
   (pimacs--set-event-listener "extension_ui_request" 'pimacs #'pimacs--handle-extension-ui-request)
   (pimacs--set-event-listener t 'pimacs #'pimacs--handle-agent-state))
 
@@ -2740,6 +2738,7 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
 (defun pimacs--clear-sections ()
   (pimacs--history-render-reset)
   (setq pimacs--last-message-time nil)
+  (pimacs--cache-reset)
   (dolist (child (copy-sequence (pimacs-section-children pimacs-section--root-section)))
     (pimacs-section--delete-section child))
   (clrhash pimacs--content-sections)
@@ -2759,7 +2758,12 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
          (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
     (pcase (plist-get entry :type)
       ("message"
-       (pimacs--insert-message (plist-get entry :message)))
+       (pimacs--insert-message (plist-get entry :message))
+       (when-let* ((warnings pimacs--history-cache-warnings)
+                   (warning (gethash entry warnings)))
+         (remhash entry warnings)
+         (when pimacs-show-cache-miss-warnings
+           (pimacs--notify warning "warning"))))
       ("compaction"
        (pimacs--insert-compaction (plist-get entry :summary)
                                   (plist-get entry :tokensBefore)))
@@ -2874,6 +2878,7 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
   (when (timerp pimacs--history-render-timer)
     (cancel-timer pimacs--history-render-timer))
   (setq pimacs--history-render-timer nil
+        pimacs--history-cache-warnings nil
         pimacs--history-render-pending nil
         pimacs--history-loading-section nil
         pimacs--history-render-boundary nil)
@@ -2918,6 +2923,9 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
          (chunks (pimacs--history-split-entries visible))
          (eager (car (last chunks)))
          (pending (butlast chunks)))
+    ;; History is rendered newest chunk first, but misses use request order.
+    (setq pimacs--history-cache-warnings
+          (pimacs--cache-replay-entries entries omitted pimacs--header-line-state))
     (when (> omitted 0)
       (let ((section (pimacs-section--new-section
                       'history pimacs-section--root-section :face nil :timestamp nil)))

@@ -1094,6 +1094,13 @@ Set to nil to disable clipping.  Existing previews are not redrawn.
 Whether to render ANSI colors in widget and status output.
 @end defopt
 
+@defopt pimacs-show-cache-miss-warnings @code{t}
+
+Whether to show a chat warning after a significant prompt cache miss.
+Like Pi's TUI, warn when at least 20,000 prompt tokens were re-billed
+or the estimated extra cost is at least $0.10.
+@end defopt
+
 @defopt pimacs-header-line-format @code{'(:context_usage " (" :compaction_mode ")" :spacer "(" :provider ") " :model " • " :thinking_level)}
 
 Format of the Pimacs chat header line.

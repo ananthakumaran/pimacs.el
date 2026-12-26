@@ -967,6 +967,12 @@ File: pimacs.info,  Node: Custom Variables,  Next: Custom Faces,  Prev: Keybindi
 
      Whether to render ANSI colors in widget and status output.
 
+ -- User Option: pimacs-show-cache-miss-warnings t
+
+     Whether to show a chat warning after a significant prompt cache
+     miss.  Like Pi's TUI, warn when at least 20,000 prompt tokens were
+     re-billed or the estimated extra cost is at least $0.10.
+
  -- User Option: pimacs-header-line-format '(:context_usage " ("
           :compaction_mode ")" :spacer "(" :provider ") " :model " • "
           :thinking_level)
@@ -1452,7 +1458,7 @@ Node: TRAMP19294
 Node: How It Works20141
 Node: Keybindings21291
 Node: Custom Variables26069
-Node: Custom Faces47498
+Node: Custom Faces47754
 
 End Tag Table
 
