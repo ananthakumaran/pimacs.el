@@ -9,6 +9,7 @@ import { createServer as createNetServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -313,7 +314,43 @@ async function initialize(): Promise<{
   };
 }
 
+function registerCacheWarmCommand(pi: ExtensionAPI) {
+  if (!("appendUsage" in pi) || typeof pi.appendUsage !== "function") {
+    throw new Error("The cache fixture requires Pi's appendUsage API");
+  }
+  const appendUsage = pi.appendUsage.bind(pi);
+  pi.registerCommand("fixture-cache-warm", {
+    description: "Record two cache warms without waiting for the cache timer.",
+    handler: async (_args, ctx) => {
+      if (!ctx.model) {
+        throw new Error("The cache fixture requires a selected model");
+      }
+      for (const total of [0.001, 0.002]) {
+        const usage: Usage = {
+          input: 0,
+          output: 0,
+          cacheRead: 24_000,
+          cacheWrite: 0,
+          totalTokens: 24_000,
+          cost: { input: 0, output: 0, cacheRead: total, cacheWrite: 0, total },
+        };
+        appendUsage({
+          kind: "cache_warm",
+          note: "fixture",
+          provider: ctx.model.provider,
+          model: ctx.model.id,
+          usage,
+        });
+      }
+    },
+  });
+}
+
 export default async function (pi: ExtensionAPI) {
+  if (scenario === "cache-notices") {
+    registerCacheWarmCommand(pi);
+  }
+
   const { gates, port } = await initialize();
 
   if (!getGlobalStore()[PROXAY_HANDLERS_KEY]) {
@@ -467,7 +504,8 @@ export default async function (pi: ExtensionAPI) {
         reasoning: true,
         input: ["text", "image"],
         cost: {
-          input: 0,
+          // Exercise the cost threshold with an ordinary-sized recorded prompt.
+          input: scenario === "cache-notices" ? 100 : 0,
           output: 0,
           cacheRead: 0,
           cacheWrite: 0,

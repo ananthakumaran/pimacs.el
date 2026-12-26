@@ -1,0 +1,20 @@
+Switched to model: (fixture) gemma4:12b
+
+Thinking level set to: low
+
+Cache warmed (fixture): $0.003
+
+user> Reply with exactly 'cache-ok'. Do not use any tools.
+
+assistant> The user wants me to reply with "exactly 'cache-ok'". They also explicitly told me not to use any tools.
+
+Plan:
+1. Reply with "cache-ok".
+
+assistant> cache-ok
+
+Cache miss: 2.0k tokens re-billed (~$0.20)
+
+
+ user> 
+  

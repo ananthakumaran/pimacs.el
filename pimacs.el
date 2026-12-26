@@ -1800,6 +1800,16 @@ Pi persists child metadata, not results."
       (pimacs-section--create-section 'notify pimacs-section--root-section
         (pimacs-ui--insert-output (propertize message 'face face))))))
 
+(defun pimacs--handle-entry-appended (event)
+  (let ((entry (plist-get event :entry)))
+    (unless (equal (plist-get entry :type) "message")
+      (pimacs--cache-track-entry entry))
+    (when-let* ((notice (pimacs--cache-warming-notice-for-entry entry)))
+      (let ((pimacs-section--timestamp
+             (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
+        (pimacs--widget-save-excursion
+          (pimacs--cache-insert-warming-notice notice))))))
+
 (defun pimacs--handle-notify (event)
   (pimacs--notify (plist-get event :message)
                   (pimacs--json-get event :notifyType)))
@@ -1998,7 +2008,7 @@ Pi persists child metadata, not results."
 
   (pimacs--set-event-listener "queue_update" 'pimacs #'pimacs--handle-queue-update)
   (pimacs--set-event-listener "compaction_end" 'pimacs #'pimacs--handle-compaction-end)
-  (pimacs--set-event-listener "entry_appended" 'pimacs #'pimacs--handle-cache-entry-appended)
+  (pimacs--set-event-listener "entry_appended" 'pimacs #'pimacs--handle-entry-appended)
   (pimacs--set-event-listener "extension_ui_request" 'pimacs #'pimacs--handle-extension-ui-request)
   (pimacs--set-event-listener t 'pimacs #'pimacs--handle-agent-state))
 
@@ -2764,6 +2774,9 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
          (remhash entry warnings)
          (when pimacs-show-cache-miss-warnings
            (pimacs--notify warning "warning"))))
+      ("usage"
+       (when-let* ((notice (pimacs--cache-warming-notice-for-entry entry)))
+         (pimacs--cache-insert-warming-notice notice)))
       ("compaction"
        (pimacs--insert-compaction (plist-get entry :summary)
                                   (plist-get entry :tokensBefore)))
@@ -2869,7 +2882,8 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
     (pimacs-section--with-insertion-before
         pimacs-section--root-section pimacs--history-render-boundary
       (pimacs--widget-save-excursion
-        (pimacs--render-session-entries chunk)))
+        (pimacs--render-session-entries chunk)
+        (pimacs--cache-merge-warming-boundary pimacs--history-render-boundary)))
     (pimacs-section-autohide)
     (pimacs--history-update-render-boundary)
     (pimacs--history-update-loading-section)))

@@ -1468,6 +1468,45 @@
     (pimacs-send-command-and-wait "!!echo $PIMACS_DIRECTORY_LOCAL")
     (pimacs-send-prompt-and-wait "hello")))
 
+(ert-deftest pimacs-cache-notices ()
+  (should-not (default-value 'pimacs-show-cache-warming-notices))
+  (let ((pimacs-show-cache-miss-warnings t)
+        (pimacs-show-cache-warming-notices t)
+        (warm "Cache warmed (fixture): $0.003"))
+    (pimacs-with-integration-project "cache-notices"
+      (cl-labels ((notices ()
+                    (pimacs--with-chat-buffer
+                      (save-excursion
+                        (goto-char (point-min))
+                        (cl-loop while (re-search-forward "^Cache \\(?:warmed\\|miss\\).*$" nil t)
+                                 collect (match-string-no-properties 0)))))
+                  (refresh ()
+                    (let (refreshed)
+                      (pimacs-refresh-session (lambda () (setq refreshed t)))
+                      (pimacs-wait-until (lambda () refreshed))
+                      (pimacs-render-pending-history))))
+        (pimacs-wait-for-agent-event
+            (lambda (event)
+              (and (equal (plist-get event :type) "entry_appended")
+                   (equal (pimacs--plist-get event :entry :kind) "cache_warm")
+                   (equal (pimacs--plist-get event :entry :usage :cost :total) 0.002)))
+          (pimacs-send-prompt "/fixture-cache-warm"))
+        (should (equal (notices) (list warm)))
+        (pimacs--with-chat-buffer
+          (pimacs--force-update-header-line))
+        (pimacs-send-prompt-and-wait "Reply with exactly 'cache-ok'. Do not use any tools.")
+        (let* ((live (notices))
+               (miss (cadr live)))
+          (should (equal live (list warm miss)))
+          (should (string-match-p "\\`Cache miss.*tokens re-billed (~\\$" miss))
+          (refresh)
+          (should (equal (notices) live))
+          (let ((pimacs-show-cache-warming-notices nil))
+            (refresh)
+            (should (equal (notices) (list miss))))
+          (refresh)
+          (should (equal (notices) live)))))))
+
 (ert-deftest pimacs-extension-ui ()
   (pimacs-with-integration-project "extension-ui"
     (setq-local pimacs-header-line-format

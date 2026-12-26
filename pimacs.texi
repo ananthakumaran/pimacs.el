@@ -1101,6 +1101,12 @@ Like Pi's TUI, warn when at least 20,000 prompt tokens were re-billed
 or the estimated extra cost is at least $0.10.
 @end defopt
 
+@defopt pimacs-show-cache-warming-notices @code{nil}
+
+Whether to show the cost of cache warming requests in chat.
+Consecutive cache warms with the same note are shown as a single total.
+@end defopt
+
 @defopt pimacs-header-line-format @code{'(:context_usage " (" :compaction_mode ")" :spacer "(" :provider ") " :model " • " :thinking_level)}
 
 Format of the Pimacs chat header line.

@@ -38,7 +38,7 @@ setup: cask
 .PHONY: compile
 compile: cask
 	@$(CASK_EMACS) -L . -L test \
-	  -f batch-byte-compile pimacs-utils.el pimacs-markdown-table.el pimacs-markdown.el pimacs-state-line.el pimacs-cache.el pimacs-core.el pimacs-section.el pimacs-ui.el pimacs-edit.el pimacs-agent.el pimacs-doctor.el pimacs-session.el pimacs-chat.el pimacs-search.el pimacs.el; \
+	  -f batch-byte-compile pimacs-utils.el pimacs-markdown-table.el pimacs-markdown.el pimacs-state-line.el pimacs-core.el pimacs-section.el pimacs-ui.el pimacs-cache.el pimacs-edit.el pimacs-agent.el pimacs-doctor.el pimacs-session.el pimacs-chat.el pimacs-search.el pimacs.el; \
 	  (ret=$$? ; cask clean-elc && exit $$ret)
 
 .PHONY: package-lint

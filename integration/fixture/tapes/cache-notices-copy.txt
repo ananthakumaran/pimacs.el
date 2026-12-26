@@ -1,0 +1,23 @@
+== 1 model ==
+Switched to model: (fixture) gemma4:12b
+
+== 2 thinking-level ==
+Thinking level set to: low
+
+== 3 notify ==
+Cache warmed (fixture): $0.003
+
+== 4 user ==
+Reply with exactly 'cache-ok'. Do not use any tools.
+
+== 5 thinking ==
+The user wants me to reply with "exactly 'cache-ok'". They also explicitly told me not to use any tools.
+
+Plan:
+1. Reply with "cache-ok".
+
+== 6 assistant ==
+cache-ok
+
+== 7 notify ==
+Cache miss: 2.0k tokens re-billed (~$0.20)

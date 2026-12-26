@@ -117,5 +117,33 @@
          (list :message (pimacs-cache-tests--message :input 30000 :timestamp 610000)))
         (should (string-match-p "Cache miss: 30k tokens re-billed" (buffer-string)))))))
 
+(defun pimacs-cache-tests--warm (cost)
+  (list :type "usage" :kind "cache_warm" :provider "test" :model "model"
+        :timestamp "1970-01-01T00:00:00Z"
+        :usage (list :cacheRead 24000 :cost (list :total cost))))
+
+(ert-deftest pimacs-cache-warming-notices-merge-across-lazy-history-chunks ()
+  (with-temp-buffer
+    (pimacs-section--create-root-section)
+    (pimacs-cache-tests--setup-chat-widgets)
+    (let* ((pimacs-show-cache-warming-notices t)
+           (pimacs-section-autohide-count nil)
+           (user '(:type "message" :message (:role "user" :content "Prompt")))
+           (entries (append (make-list (1- pimacs--history-chunk-size) user)
+                            (list (pimacs-cache-tests--warm 0.001)
+                                  (pimacs-cache-tests--warm 0.002)
+                                  user
+                                  (pimacs-cache-tests--warm 0.004)))))
+      (cl-letf (((symbol-function 'pimacs--history-schedule-idle-render) #'ignore))
+        (pimacs--widget-save-excursion
+          (pimacs--render-session-history entries))
+        (pimacs--handle-entry-appended (list :entry (pimacs-cache-tests--warm 0.001)))
+        (should (string-match-p (regexp-quote "Cache warmed: $0.002") (buffer-string)))
+        (pimacs--history-render-idle (current-buffer) pimacs--history-render-generation)
+        (let ((text (buffer-string)))
+          (should-not (string-match-p (regexp-quote "Cache warmed: $0.002") text))
+          (should (string-match-p (regexp-quote "Cache warmed: $0.003") text))
+          (should (string-match-p (regexp-quote "Cache warmed: $0.005") text)))))))
+
 (provide 'pimacs-cache-tests)
 ;;; pimacs-cache-tests.el ends here

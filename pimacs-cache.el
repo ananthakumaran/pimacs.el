@@ -1,4 +1,4 @@
-;;; pimacs-cache.el --- Prompt cache miss warnings -*- lexical-binding: t; -*-
+;;; pimacs-cache.el --- Prompt cache notices -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 Anantha Kumaran.
 
@@ -17,12 +17,14 @@
 
 ;;; Commentary:
 
-;; Detect significant prompt cache misses from Pi usage data.
+;; Detect prompt cache misses and render cache warming notices from Pi usage data.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'pimacs-core)
+(require 'pimacs-section)
+(require 'pimacs-ui)
 (require 'pimacs-utils)
 
 (defcustom pimacs-show-cache-miss-warnings t
@@ -31,6 +33,15 @@ Like Pi's TUI, warn when at least 20,000 prompt tokens were re-billed
 or the estimated extra cost is at least $0.10."
   :type 'boolean
   :group 'pimacs)
+
+(defcustom pimacs-show-cache-warming-notices nil
+  "Whether to show the cost of cache warming requests in chat.
+Consecutive cache warms with the same note are shown as a single total."
+  :type 'boolean
+  :group 'pimacs)
+
+(cl-defstruct pimacs-cache-warm-notice
+  cost note)
 
 (pimacs--def-permanent-buffer-local pimacs--cache-previous-request nil)
 
@@ -58,6 +69,49 @@ or the estimated extra cost is at least $0.10."
     (when (and (= scaled (floor scaled)) (cl-oddp (floor scaled)))
       (setq number (+ number (expt 10.0 (- (1+ decimals)))))))
   (format (format "%%.%df" decimals) number))
+
+(defun pimacs--cache-format-warm-notice (notice)
+  (let* ((note (pimacs-cache-warm-notice-note notice))
+         (cost (pimacs--cache-format-fixed (pimacs-cache-warm-notice-cost notice) 6)))
+    (format "Cache warmed%s: $%s"
+            (if (and note (not (equal note ""))) (format " (%s)" note) "")
+            (replace-regexp-in-string "\\(\\.[0-9]\\{3\\}[0-9]*?\\)0+\\'" "\\1" cost))))
+
+(defun pimacs--insert-cache-warming-text (notice)
+  (pimacs-ui--insert-output
+   (propertize (pimacs--cache-format-warm-notice notice) 'face 'pimacs-notify-info-face)))
+
+(defun pimacs--merge-cache-warming-notice (notice)
+  (let* ((position (pimacs-section--insertion-position pimacs-section--root-section))
+         (previous (when (> position (point-min))
+                     (get-text-property (1- position) 'pimacs-section)))
+         (info (and previous (pimacs-section-info previous))))
+    (when (and (pimacs-cache-warm-notice-p info)
+               (equal (pimacs-cache-warm-notice-note info) (pimacs-cache-warm-notice-note notice)))
+      (cl-incf (pimacs-cache-warm-notice-cost info) (pimacs-cache-warm-notice-cost notice))
+      (pimacs-section--replace-section-body previous
+        (pimacs--insert-cache-warming-text info)))))
+
+(defun pimacs--cache-warming-notice-for-entry (entry)
+  (when (and pimacs-show-cache-warming-notices
+             (equal (plist-get entry :type) "usage")
+             (equal (plist-get entry :kind) "cache_warm"))
+    (let ((cost (pimacs--plist-get entry :usage :cost :total)))
+      (when (numberp cost)
+        (make-pimacs-cache-warm-notice :cost cost :note (pimacs--json-get entry :note))))))
+
+(defun pimacs--cache-insert-warming-notice (notice)
+  (unless (pimacs--merge-cache-warming-notice notice)
+    (pimacs-section--create-section 'notify pimacs-section--root-section
+      :info notice
+      (pimacs--insert-cache-warming-text notice))))
+
+(defun pimacs--cache-merge-warming-boundary (boundary)
+  (when (and pimacs-show-cache-warming-notices boundary)
+    (let ((notice (pimacs-section-info boundary)))
+      (when (and (pimacs-cache-warm-notice-p notice)
+                 (pimacs--merge-cache-warming-notice notice))
+        (pimacs-section--delete-section boundary)))))
 
 (defun pimacs--cache-format-tokens (count)
   (cond
@@ -156,11 +210,6 @@ or the estimated extra cost is at least $0.10."
              when (and (>= index 0) warning)
              do (puthash entry warning warnings))
     warnings))
-
-(defun pimacs--handle-cache-entry-appended (event)
-  (let ((entry (plist-get event :entry)))
-    (unless (equal (plist-get entry :type) "message")
-      (pimacs--cache-track-entry entry))))
 
 (provide 'pimacs-cache)
 ;;; pimacs-cache.el ends here

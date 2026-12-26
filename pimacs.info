@@ -973,6 +973,12 @@ File: pimacs.info,  Node: Custom Variables,  Next: Custom Faces,  Prev: Keybindi
      miss.  Like Pi's TUI, warn when at least 20,000 prompt tokens were
      re-billed or the estimated extra cost is at least $0.10.
 
+ -- User Option: pimacs-show-cache-warming-notices nil
+
+     Whether to show the cost of cache warming requests in chat.
+     Consecutive cache warms with the same note are shown as a single
+     total.
+
  -- User Option: pimacs-header-line-format '(:context_usage " ("
           :compaction_mode ")" :spacer "(" :provider ") " :model " • "
           :thinking_level)
@@ -1458,7 +1464,7 @@ Node: TRAMP19294
 Node: How It Works20141
 Node: Keybindings21291
 Node: Custom Variables26069
-Node: Custom Faces47754
+Node: Custom Faces47958
 
 End Tag Table
 
