@@ -1507,6 +1507,29 @@
           (refresh)
           (should (equal (notices) live)))))))
 
+(ert-deftest pimacs-appended-custom-messages ()
+  (pimacs-with-integration-project "appended-custom-messages"
+    (cl-labels ((custom-messages ()
+                  (pimacs--with-chat-buffer
+                    (save-excursion
+                      (goto-char (point-min))
+                      (cl-loop while (re-search-forward "^fixture> \\(.*\\)$" nil t)
+                               collect (match-string-no-properties 1))))))
+      (pimacs-wait-for-agent-event
+          (lambda (event)
+            (and (equal (plist-get event :type) "message_end")
+                 (equal (pimacs--plist-get event :message :customType) "fixture")))
+        (pimacs-send-prompt "/fixture-custom-message"))
+      (should (equal (custom-messages) '("Regular custom message.")))
+      (pimacs-send-prompt-and-wait "Reply with exactly 'custom-ok'. Do not use any tools.")
+      (let ((expected '("Regular custom message." "Visible appended custom message."))
+            refreshed)
+        (should (equal (custom-messages) expected))
+        (pimacs-refresh-session (lambda () (setq refreshed t)))
+        (pimacs-wait-until (lambda () refreshed))
+        (pimacs-render-pending-history)
+        (should (equal (custom-messages) expected))))))
+
 (ert-deftest pimacs-extension-ui ()
   (pimacs-with-integration-project "extension-ui"
     (setq-local pimacs-header-line-format

@@ -10,7 +10,10 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Usage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  TurnEndEvent,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -346,9 +349,53 @@ function registerCacheWarmCommand(pi: ExtensionAPI) {
   });
 }
 
+function registerCustomMessageFixture(pi: ExtensionAPI) {
+  pi.registerCommand("fixture-custom-message", {
+    description: "Send a regular custom message without starting a turn.",
+    handler: async () => {
+      pi.sendMessage({
+        customType: "fixture",
+        content: "Regular custom message.",
+        display: true,
+      });
+    },
+  });
+
+  // The fixture's locked Pi types predate return values from turn_end.
+  const appendMessages: (event: TurnEndEvent) => void = (event) => {
+    if (!("entries" in event) || !Array.isArray(event.entries)) {
+      throw new Error(
+        "The custom-message fixture requires turn boundary drafts",
+      );
+    }
+    return {
+      entries: [
+        ...event.entries,
+        {
+          type: "custom_message",
+          customType: "fixture",
+          content: "Visible appended custom message.",
+          display: true,
+        },
+        {
+          type: "custom_message",
+          customType: "fixture",
+          content: "Hidden appended custom message.",
+          display: false,
+        },
+      ],
+    };
+  };
+  pi.on("turn_end", appendMessages);
+}
+
 export default async function (pi: ExtensionAPI) {
   if (scenario === "cache-notices") {
     registerCacheWarmCommand(pi);
+  }
+
+  if (scenario === "appended-custom-messages") {
+    registerCustomMessageFixture(pi);
   }
 
   const { gates, port } = await initialize();

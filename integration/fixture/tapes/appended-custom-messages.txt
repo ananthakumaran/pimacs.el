@@ -1,0 +1,17 @@
+Switched to model: (fixture) gemma4:12b
+
+Thinking level set to: low
+
+fixture> Regular custom message.
+
+user> Reply with exactly 'custom-ok'. Do not use any tools.
+
+assistant> The user is asking me to respond with a specific string "custom-ok" and explicitly told me not to use any tools. I should comply with this instruction.
+
+assistant> custom-ok
+
+fixture> Visible appended custom message.
+
+
+ user> 
+  

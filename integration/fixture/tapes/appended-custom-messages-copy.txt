@@ -1,0 +1,20 @@
+== 1 model ==
+Switched to model: (fixture) gemma4:12b
+
+== 2 thinking-level ==
+Thinking level set to: low
+
+== 3 custom ==
+fixture> Regular custom message.
+
+== 4 user ==
+Reply with exactly 'custom-ok'. Do not use any tools.
+
+== 5 thinking ==
+The user is asking me to respond with a specific string "custom-ok" and explicitly told me not to use any tools. I should comply with this instruction.
+
+== 6 assistant ==
+custom-ok
+
+== 7 custom ==
+fixture> Visible appended custom message.

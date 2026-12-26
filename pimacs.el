@@ -1804,11 +1804,19 @@ Pi persists child metadata, not results."
   (let ((entry (plist-get event :entry)))
     (unless (equal (plist-get entry :type) "message")
       (pimacs--cache-track-entry entry))
-    (when-let* ((notice (pimacs--cache-warming-notice-for-entry entry)))
-      (let ((pimacs-section--timestamp
-             (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
-        (pimacs--widget-save-excursion
-          (pimacs--cache-insert-warming-notice notice))))))
+    (pcase (plist-get entry :type)
+      ("usage"
+       (when-let* ((notice (pimacs--cache-warming-notice-for-entry entry)))
+         (let ((pimacs-section--timestamp
+                (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
+           (pimacs--widget-save-excursion
+             (pimacs--cache-insert-warming-notice notice)))))
+      ("custom_message"
+       (when-let* ((timestamp (pimacs--parse-section-timestamp (pimacs--json-get entry :timestamp))))
+         (setq pimacs--last-message-time timestamp))
+       (when (eq (plist-get entry :display) t)
+         (pimacs--widget-save-excursion
+           (pimacs--render-session-entry entry)))))))
 
 (defun pimacs--handle-notify (event)
   (pimacs--notify (plist-get event :message)
