@@ -97,6 +97,21 @@
    (t
     (number-to-string n))))
 
+;; JavaScript's toFixed rounds exact midpoints up, not to even.
+(defun pimacs--format-js-fixed (number decimals)
+  (let ((scaled (* number (expt 2 (1+ decimals)))))
+    (when (and (= scaled (floor scaled)) (cl-oddp (floor scaled)))
+      (setq number (+ number (expt 10.0 (- (1+ decimals)))))))
+  (format (format "%%.%df" decimals) number))
+
+(defun pimacs--format-token-count (count)
+  (cond
+   ((< count 1000) (number-to-string count))
+   ((< count 10000) (concat (pimacs--format-js-fixed (/ count 1000.0) 1) "k"))
+   ((< count 1000000) (format "%dk" (/ (+ count 500) 1000)))
+   ((< count 10000000) (concat (pimacs--format-js-fixed (/ count 1000000.0) 1) "M"))
+   (t (format "%dM" (/ (+ count 500000) 1000000)))))
+
 (defun pimacs--format-number-fixed (number decimal-places)
   (string-trim-right
    (string-trim-right

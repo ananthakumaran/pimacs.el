@@ -1,1 +1,1 @@
-tokens=8987 model=gemma4:12b
+tokens=7954 model=gemma4:12b

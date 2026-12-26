@@ -971,12 +971,14 @@ not already inside the editable input."
   (pimacs-section--create-section 'thinking-level pimacs-section--root-section
     (pimacs-ui--insert-output (format "Thinking level set to: %s" level))))
 
-(defun pimacs--insert-compaction (summary tokens-before)
+(defun pimacs--insert-compaction (summary tokens-before &optional usage)
   (let ((header (format "**Compacted from %s tokens**\n"
                         (pimacs--format-number-short tokens-before))))
     (pimacs-section--create-section 'compact pimacs-section--root-section
       (pimacs-ui--insert-role-prefix "assistant")
-      (pimacs--render-insert pimacs-markdown-renderer (concat header summary) nil))))
+      (pimacs--render-insert pimacs-markdown-renderer (concat header summary) nil)))
+  (when-let* ((notice (pimacs-session-summary-cost-notice "Compaction" usage)))
+    (pimacs--notify notice "warning")))
 
 (defun pimacs--insert-session-info (name)
   (pimacs-section--create-section 'info pimacs-section--root-section
@@ -1789,7 +1791,7 @@ Pi persists child metadata, not results."
       (let ((summary (pimacs--json-get result :summary))
             (tokens-before (pimacs--json-get result :tokensBefore)))
         (pimacs--widget-save-excursion
-          (pimacs--insert-compaction summary tokens-before)))))))
+          (pimacs--insert-compaction summary tokens-before (pimacs--json-get result :usage))))))))
 
 (defun pimacs--notify (message &optional notify-type)
   (let ((face (pcase (or notify-type "info")
@@ -2790,12 +2792,15 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
          (pimacs--cache-insert-warming-notice notice)))
       ("compaction"
        (pimacs--insert-compaction (plist-get entry :summary)
-                                  (plist-get entry :tokensBefore)))
+                                  (plist-get entry :tokensBefore)
+                                  (pimacs--json-get entry :usage)))
       ("branch_summary"
        (when-let* ((summary (pimacs--json-get entry :summary)))
          (pimacs-section--create-section 'branch-summary pimacs-section--root-section
            (pimacs-ui--insert-role-prefix "branch")
-           (pimacs--render-insert pimacs-markdown-renderer summary nil))))
+           (pimacs--render-insert pimacs-markdown-renderer summary nil))
+         (when-let* ((notice (pimacs-session-summary-cost-notice "Branch summary" (pimacs--json-get entry :usage))))
+           (pimacs--notify notice "warning"))))
       ("model_change"
        (pimacs--insert-model-change (plist-get entry :provider)
                                     (plist-get entry :modelId)))

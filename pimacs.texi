@@ -1051,6 +1051,13 @@ Native paths are resolved on the project host.
 Maximum number of bytes read from a session file for its record.
 @end defopt
 
+@defopt pimacs-show-compaction-cost-notices @code{nil}
+
+Whether to show billing notices for compactions and branch summaries.
+Notices show billed tokens when usage is available, and the dollar cost
+when it is at least $0.01.
+@end defopt
+
 @defopt pimacs-sync-request-timeout @code{2}
 
 The number of seconds to wait for a sync response.

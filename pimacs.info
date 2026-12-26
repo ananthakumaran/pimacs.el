@@ -930,6 +930,12 @@ File: pimacs.info,  Node: Custom Variables,  Next: Custom Faces,  Prev: Keybindi
 
      Maximum number of bytes read from a session file for its record.
 
+ -- User Option: pimacs-show-compaction-cost-notices nil
+
+     Whether to show billing notices for compactions and branch
+     summaries.  Notices show billed tokens when usage is available, and
+     the dollar cost when it is at least $0.01.
+
  -- User Option: pimacs-sync-request-timeout 2
 
      The number of seconds to wait for a sync response.
@@ -1464,7 +1470,7 @@ Node: TRAMP19294
 Node: How It Works20141
 Node: Keybindings21291
 Node: Custom Variables26069
-Node: Custom Faces47958
+Node: Custom Faces48202
 
 End Tag Table
 

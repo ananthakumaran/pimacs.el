@@ -1122,20 +1122,25 @@
           (set-buffer resumed-chat))))))
 
 (ert-deftest pimacs-compact ()
-  (pimacs-with-integration-project "compact"
-    (setq-local pimacs-header-line-format
-                '("tokens=" :total_tokens " model=" :model))
-    (pimacs-send-prompt-and-wait "hello")
-    (pimacs-send-prompt-and-wait "tell me a story, 100 words")
-    (pimacs-send-command-and-wait "/compact")
-    (pimacs-send-prompt-and-wait "hello again")
-    (pimacs-search-session-and-wait
-     "story"
-     '(:search-type string
-                    :case sensitive
-                    :context (0 . 2)
-                    :filters (compact))
-     "compact-compaction-search")))
+  (let ((pimacs-show-compaction-cost-notices t))
+    (pimacs-with-integration-project "compact"
+      (setq-local pimacs-header-line-format
+                  '("tokens=" :total_tokens " model=" :model))
+      (pimacs-send-prompt-and-wait "hello")
+      (pimacs-send-prompt-and-wait "tell me a story, 100 words")
+      (pimacs-wait-for-agent-event
+          (lambda (event) (equal (plist-get event :type) "compaction_end"))
+        (pimacs-send-prompt "/compact"))
+      (pimacs--with-chat-buffer
+        (should (string-match-p "^Compaction: [0-9.kM]+ tokens billed$" (buffer-string))))
+      (pimacs-send-prompt-and-wait "hello again")
+      (pimacs-search-session-and-wait
+       "story"
+       '(:search-type string
+                      :case sensitive
+                      :context (0 . 2)
+                      :filters (compact))
+       "compact-compaction-search"))))
 
 (ert-deftest pimacs-followup ()
   (pimacs-with-integration-project "followup"
@@ -1531,7 +1536,10 @@
         (should (equal (custom-messages) expected))))))
 
 (ert-deftest pimacs-hook-compaction ()
+  (should-not (default-value 'pimacs-show-compaction-cost-notices))
   (pimacs-with-integration-project "hook-compaction"
+    (pimacs--with-chat-buffer
+      (setq-local pimacs-show-compaction-cost-notices t))
     (cl-labels ((check-transcript ()
                   (pimacs--with-chat-buffer
                     (let* ((children (pimacs-section-children pimacs-section--root-section))
@@ -1540,6 +1548,9 @@
                       (should (equal (seq-filter (lambda (type) (memq type '(user compact custom))) types)
                                      '(user compact custom)))
                       (should (string-search "Compaction summary from the turn hook." (buffer-string)))
+                      (should (= (count-matches (regexp-quote "Compaction: 4.2k tokens billed (~$0.08)")
+                                                (point-min) (point-max))
+                                 1))
                       (should (string-search "Message appended after compaction." (buffer-string)))))))
       (pimacs-send-prompt-and-wait "Reply with exactly 'compact-ok'. Do not use any tools.")
       (check-transcript)
@@ -1551,6 +1562,8 @@
 
 (ert-deftest pimacs-branch-summary ()
   (pimacs-with-integration-project "branch-summary"
+    (pimacs--with-chat-buffer
+      (setq-local pimacs-show-compaction-cost-notices t))
     (let ((shared "Reply with exactly 'shared'. Do not use any tools.")
           (abandoned "Reply with exactly 'abandoned'. Do not use any tools."))
       (pimacs-send-prompt-and-wait shared)
@@ -1576,6 +1589,7 @@
                                            (pimacs-section-beginning summary)
                                            (pimacs-section-end summary)))
                              "branch>"))
+          (should (string-match-p "^Branch summary: [0-9.kM]+ tokens billed$" text))
           (should (string-match-p (concat "^user> " (regexp-quote shared)) text))
           (should-not (string-match-p (concat "^user> " (regexp-quote abandoned)) text)))))))
 

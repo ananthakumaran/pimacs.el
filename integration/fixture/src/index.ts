@@ -403,6 +403,20 @@ export default async function (pi: ExtensionAPI) {
         type: "compaction",
         summary: "Compaction summary from the turn hook.",
         firstKeptEntryId: null,
+        usage: {
+          input: 2500,
+          output: 300,
+          cacheRead: 1000,
+          cacheWrite: 400,
+          totalTokens: 4200,
+          cost: {
+            input: 0.04,
+            output: 0.01,
+            cacheRead: 0.006,
+            cacheWrite: 0.024,
+            total: 0.08,
+          },
+        },
       },
       {
         type: "custom_message",

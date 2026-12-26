@@ -8,18 +8,20 @@ Thinking level set to: low
 Reply with exactly 'compact-ok'. Do not use any tools.
 
 == 4 thinking ==
-The user wants me to reply with "compact-ok" and explicitly told me not to use any tools.
+The user wants me to reply with exactly "compact-ok". I must not use any tools.
 
-1.  **Analyze the request**: The user is asking for a specific, fixed response: "compact-ok". They also added a constraint: "Do not use any tools."
-2.  **Evaluate constraints**: I am an AI assistant in a coding environment. Usually, I should only respond with text unless prompted to perform actions. However, the prompt specifically says "Reply with exactly 'compact-ok'". This is a common check for system instructions or specific behavior patterns.
-3.  **Identify action**: I need to output just `compact-ok`.
+Plan:
+1. Reply with "compact-ok".
 
 == 5 assistant ==
 compact-ok
 
 == 6 compact ==
-assistant> Compacted from 2.1k tokens
+assistant> Compacted from 2.0k tokens
 Compaction summary from the turn hook.
 
-== 7 custom ==
+== 7 notify ==
+Compaction: 4.2k tokens billed (~$0.08)
+
+== 8 custom ==
 fixture> Message appended after compaction.

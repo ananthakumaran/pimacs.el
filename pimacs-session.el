@@ -41,6 +41,13 @@ Native paths are resolved on the project host."
   :type 'integer
   :group 'pimacs)
 
+(defcustom pimacs-show-compaction-cost-notices nil
+  "Whether to show billing notices for compactions and branch summaries.
+Notices show billed tokens when usage is available, and the dollar cost
+when it is at least $0.01."
+  :type 'boolean
+  :group 'pimacs)
+
 (cl-defstruct pimacs-session-record
   id timestamp modified cwd path parent-path parent-id name preview)
 
@@ -194,6 +201,17 @@ Native paths are resolved on the project host."
           (when (and id (equal id (plist-get entry :id)))
             (push entry branch)
             (setq id (pimacs--json-get entry :parentId))))))))
+
+(defun pimacs-session-summary-cost-notice (label usage)
+  (when (and pimacs-show-compaction-cost-notices usage)
+    (let ((tokens (+ (or (pimacs--json-get usage :input) 0)
+                     (or (pimacs--json-get usage :output) 0)
+                     (or (pimacs--json-get usage :cacheRead) 0)
+                     (or (pimacs--json-get usage :cacheWrite) 0)))
+          (cost (pimacs--plist-get usage :cost :total)))
+      (concat (format "%s: %s tokens billed" label (pimacs--format-token-count tokens))
+              (when (and (numberp cost) (>= cost 0.01))
+                (format " (~$%s)" (pimacs--format-js-fixed cost 2)))))))
 
 (defun pimacs-session-tree (records)
   (let ((by-path (make-hash-table :test 'equal))

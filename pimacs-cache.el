@@ -63,16 +63,9 @@ Consecutive cache warms with the same note are shown as a single total."
       (when-let* ((time (pimacs--parse-section-timestamp timestamp)))
         (round (* 1000 (float-time time)))))))
 
-;; JavaScript's toFixed rounds exact midpoints up, not to even.
-(defun pimacs--cache-format-fixed (number decimals)
-  (let ((scaled (* number (expt 2 (1+ decimals)))))
-    (when (and (= scaled (floor scaled)) (cl-oddp (floor scaled)))
-      (setq number (+ number (expt 10.0 (- (1+ decimals)))))))
-  (format (format "%%.%df" decimals) number))
-
 (defun pimacs--cache-format-warm-notice (notice)
   (let* ((note (pimacs-cache-warm-notice-note notice))
-         (cost (pimacs--cache-format-fixed (pimacs-cache-warm-notice-cost notice) 6)))
+         (cost (pimacs--format-js-fixed (pimacs-cache-warm-notice-cost notice) 6)))
     (format "Cache warmed%s: $%s"
             (if (and note (not (equal note ""))) (format " (%s)" note) "")
             (replace-regexp-in-string "\\(\\.[0-9]\\{3\\}[0-9]*?\\)0+\\'" "\\1" cost))))
@@ -113,14 +106,6 @@ Consecutive cache warms with the same note are shown as a single total."
                  (pimacs--merge-cache-warming-notice notice))
         (pimacs-section--delete-section boundary)))))
 
-(defun pimacs--cache-format-tokens (count)
-  (cond
-   ((< count 1000) (number-to-string count))
-   ((< count 10000) (concat (pimacs--cache-format-fixed (/ count 1000.0) 1) "k"))
-   ((< count 1000000) (format "%dk" (/ (+ count 500) 1000)))
-   ((< count 10000000) (concat (pimacs--cache-format-fixed (/ count 1000000.0) 1) "M"))
-   (t (format "%dM" (/ (+ count 500000) 1000000)))))
-
 (defun pimacs--cache-read-rate (message cost reads state)
   (if (> reads 0)
       (let ((read-cost (pimacs--json-get cost :cacheRead)))
@@ -156,9 +141,9 @@ Consecutive cache warms with the same note are shown as a single total."
                          ((>= idle-ms 300000)
                           (format "Cache miss after %dm idle" (/ (+ idle-ms 30000) 60000)))
                          (t "Cache miss"))))
-            (concat (format "%s: %s tokens re-billed" label (pimacs--cache-format-tokens missed))
+            (concat (format "%s: %s tokens re-billed" label (pimacs--format-token-count missed))
                     (when (and extra (>= extra 0.01))
-                      (format " (~$%s)" (pimacs--cache-format-fixed extra 2))))))))))
+                      (format " (~$%s)" (pimacs--format-js-fixed extra 2))))))))))
 
 (defun pimacs--cache-track-message (message &optional state)
   (let* ((usage (pimacs--json-get message :usage))
