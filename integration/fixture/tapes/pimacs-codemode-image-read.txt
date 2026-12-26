@@ -11,7 +11,7 @@ Plan:
 
 codemode await tools.read({path: 'green-triangle.png'}); text('image-read');
 read green-triangle.png
-Read image file [image/png]
+Read image file green-triangle.png [image/png]
 
 codemode output
 image-read

@@ -18,7 +18,7 @@ await tools.read({path: 'green-triangle.png'}); text('image-read');
 (:path "green-triangle.png")
 
 == 5 tool-result (read) ==
-Read image file [image/png]
+Read image file green-triangle.png [image/png]
 
 == 6 tool-result (codemode) ==
 image-read

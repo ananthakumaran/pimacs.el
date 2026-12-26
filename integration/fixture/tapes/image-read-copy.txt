@@ -31,7 +31,7 @@ So I will call `read` for `green-triangle.png`.
 (:path "green-triangle.png")
 
 == 7 tool-result (read) ==
-Read image file [image/png]
+Read image file green-triangle.png [image/png]
 
 
 

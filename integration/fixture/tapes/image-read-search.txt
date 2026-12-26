@@ -8,7 +8,7 @@ Projects: PROJECT_DIR/ all
 Types: [x] user   [ ] assistant   [ ] thinking   [x] tool call   [x] tool result   [ ] bash   [ ] compact
 
 
-Finished: 3 matches in 1 sessions.
+Finished: 4 matches in 1 sessions.
 
 UUID • DISPLAY_TIMESTAMP • PROJECT_DIR RELATIVE_TIME
 user> Use the read tool to inspect green-triangle.png, then describe the image.
@@ -17,3 +17,4 @@ config.json
 green-triangle.png
 notes.txt
 read {"path":"green-triangle.png"}
+Read image file green-triangle.png [image/png]
