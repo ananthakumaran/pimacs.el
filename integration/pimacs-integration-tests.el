@@ -1049,11 +1049,25 @@
                 '("context=" :context_tokens "/" :context_window
                   :spacer
                   "tools=" :tool_calls "/" :tool_results))
-    (pimacs-send-prompt-and-wait "hello")
-    (pimacs-send-prompt-and-wait "hello again")
-    (pimacs-with-minibuffer-input "hello again"
-      (pimacs-send-command-and-wait "/fork"))
-    (pimacs-send-prompt-and-wait "hello fork")))
+    (pimacs--with-chat-buffer
+      (setq-local pimacs-show-reasoning-drop-warnings t))
+    (let ((notice "Anthropic dropped 1 thinking block: unsigned (details in session)"))
+      (cl-flet ((notice-count ()
+                  (pimacs--with-chat-buffer
+                    (count-matches (regexp-quote notice) (point-min) (point-max)))))
+        (pimacs-send-prompt-and-wait "hello")
+        (should (= (notice-count) 1))
+        (pimacs-send-prompt-and-wait "hello again")
+        (should (= (notice-count) 1))
+        (pimacs-with-minibuffer-input "hello again"
+          (pimacs-send-command-and-wait "/fork"))
+        (pimacs-wait-until
+         (lambda ()
+           (pimacs--with-chat-buffer
+             (string-search "Forked to new session" (buffer-string)))))
+        (should (zerop (notice-count)))
+        (pimacs-send-prompt-and-wait "hello fork")
+        (should (zerop (notice-count)))))))
 
 (ert-deftest pimacs-resume ()
   (pimacs-with-integration-project "resume"

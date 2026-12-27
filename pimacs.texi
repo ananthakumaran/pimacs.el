@@ -134,6 +134,10 @@ The chat buffer is read-only except for the prompt input area.  Use
 @kbd{i} from anywhere in the chat buffer to move point to the prompt
 input area.
 
+Set @code{pimacs-show-reasoning-drop-warnings} to non-@code{nil} to show
+live transcript warnings when Anthropic or OpenAI reports dropping reasoning
+from a request.  Warnings are off by default.
+
 @menu
 * Slash Commands::
 * File Name Completion::

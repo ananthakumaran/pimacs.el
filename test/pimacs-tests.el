@@ -1921,6 +1921,69 @@
         (should (equal (pimacs-section-timestamp (nth 1 sections))
                        (pimacs--parse-section-timestamp (plist-get entry :timestamp))))))))
 
+(ert-deftest pimacs-reasoning-drop-warnings-follow-assistant-replies ()
+  (should-not (default-value 'pimacs-show-reasoning-drop-warnings))
+  (with-temp-buffer
+    (pimacs-section--create-root-section)
+    (pimacs-tests--setup-chat-widgets)
+    (setq pimacs--content-sections (make-hash-table :test 'eql))
+    (let* ((drop '(:type "thinking_dropped" :reason "unsigned"))
+           (other-drop '(:type "thinking_dropped" :reason "unsupported"))
+           (openai '(:type "openai_input_transformations"
+                           :details (:transformations ((:type "reasoning")))))
+           (pimacs-show-reasoning-drop-warnings nil))
+      (cl-flet ((anthropic (&rest transformations)
+                  `(:type "anthropic_input_transformations"
+                          :details (:transformations ,transformations)))
+                (finish (diagnostic &optional stop-reason)
+                  (pimacs--handle-message-end
+                   `(:type "message_end"
+                           :message (:role "assistant" :content "reply"
+                                           :stopReason ,stop-reason :diagnostics (,diagnostic))))))
+        (finish (anthropic drop))
+        (should-not (string-search "dropped" (buffer-string)))
+        (setq pimacs-show-reasoning-drop-warnings t)
+        (finish (anthropic drop))
+        (finish (anthropic '(:type "unrelated") drop drop other-drop))
+        (finish (anthropic drop drop))
+        (finish openai)
+        (finish (anthropic drop) "aborted")
+        (finish openai "error"))
+      (let ((text (buffer-string)))
+        (should (= 2 (how-many "dropped" (point-min) (point-max))))
+        (should (string-search "Anthropic dropped 3 thinking blocks: unsigned, unsupported (details in session)" text))
+        (should (string-search "OpenAI dropped 1 reasoning item (details in session)" text)))
+      (should (equal (mapcar #'pimacs-section-type
+                             (pimacs-section-children pimacs-section--root-section))
+                     '(assistant assistant assistant notify assistant assistant notify assistant assistant))))))
+
+(ert-deftest pimacs-reasoning-drop-warnings-use-active-history-without-replaying-notices ()
+  (with-temp-buffer
+    (pimacs-section--create-root-section)
+    (pimacs-tests--setup-chat-widgets)
+    (setq pimacs--tool-calls (make-hash-table :test 'equal)
+          pimacs--bash-executions (make-hash-table :test 'equal)
+          pimacs--content-sections (make-hash-table :test 'eql))
+    (let* ((pimacs-show-reasoning-drop-warnings t)
+           (previous '(:role "assistant" :diagnostics
+                             ((:type "anthropic_input_transformations"
+                                     :details (:transformations ((:type "thinking_dropped")))))))
+           (entries `((:type "message" :id "a" :message ,previous)
+                      (:type "message" :id "active" :parentId "a"
+                             :message (:role "user" :content "continued"))
+                      (:type "message" :id "abandoned" :parentId "a"
+                             :message (:role "assistant"))))
+           (event `(:type "message_end" :message ,previous)))
+      (pimacs--widget-save-excursion
+        (pimacs--render-session-history
+         (pimacs-session-branch-entries (list :entries entries :leafId "active")) 1))
+      (pimacs--handle-message-end event)
+      (should-not (string-search "dropped" (buffer-string)))
+      (pimacs--widget-save-excursion (pimacs--clear-sections))
+      (pimacs--handle-message-end event)
+      (should (string-search "Anthropic dropped 1 thinking block (details in session)"
+                             (buffer-string))))))
+
 (ert-deftest pimacs--render-session-history-limits-idle-rendering-and-preserves-live-messages ()
   (with-temp-buffer
     (pimacs-section--create-root-section)

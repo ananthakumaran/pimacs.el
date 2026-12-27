@@ -397,6 +397,25 @@ export default async function (pi: ExtensionAPI) {
     registerCustomMessageFixture(pi);
   }
 
+  if (scenario === "fork") {
+    pi.on("message_end", ({ message }) => {
+      if (message.role === "assistant" && message.stopReason === "stop") {
+        message.diagnostics = [
+          ...(message.diagnostics ?? []),
+          {
+            type: "anthropic_input_transformations",
+            timestamp: message.timestamp,
+            details: {
+              transformations: [
+                { type: "thinking_dropped", reason: "unsigned" },
+              ],
+            },
+          },
+        ];
+      }
+    });
+  }
+
   if (scenario === "hook-compaction") {
     appendAtTurnEnd(pi, [
       {

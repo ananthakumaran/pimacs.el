@@ -366,6 +366,13 @@ This does not apply to custom messages."
   :type 'boolean
   :group 'pimacs)
 
+(defcustom pimacs-show-reasoning-drop-warnings nil
+  "Whether to warn when a provider drops reasoning from a request.
+Warnings appear after completed assistant replies.  Repeated reports of
+no more drops than the preceding reply for the same provider are hidden."
+  :type 'boolean
+  :group 'pimacs)
+
 (defvar-local pimacs--project-file-cache nil)
 
 (defun pimacs-clear-project-file-cache ()
@@ -630,6 +637,7 @@ their changed tail.  Other batches align against their final result."
 (pimacs--def-permanent-buffer-local pimacs--retry-in-progress nil)
 (pimacs--def-permanent-buffer-local pimacs--commands nil)
 (pimacs--def-permanent-buffer-local pimacs--history-cache-warnings nil)
+(pimacs--def-permanent-buffer-local pimacs--previous-reasoning-drop nil)
 
 (pimacs--def-permanent-buffer-local pimacs--history-render-pending nil)
 (pimacs--def-permanent-buffer-local pimacs--history-render-timer nil)
@@ -1196,6 +1204,48 @@ not already inside the editable input."
     (dolist (event (pimacs--merge-message-updates events))
       (pimacs--handle-message-update event))))
 
+(defconst pimacs--reasoning-drop-diagnostics
+  '(("anthropic_input_transformations" "thinking_dropped"
+     "Anthropic" "thinking block" "thinking blocks")
+    ("openai_input_transformations" "reasoning"
+     "OpenAI" "reasoning item" "reasoning items")))
+
+(defun pimacs--dropped-reasoning (message)
+  (let ((diagnostics (pimacs--json-get message :diagnostics)))
+    (when (listp diagnostics)
+      (cl-loop for diagnostic in diagnostics
+               thereis
+               (when-let* ((kind (and (listp diagnostic)
+                                      (assoc (plist-get diagnostic :type)
+                                             pimacs--reasoning-drop-diagnostics)))
+                           (details (plist-get diagnostic :details))
+                           (transformations (and (listp details)
+                                                 (plist-get details :transformations))))
+                 (when (and (listp transformations) (not (keywordp (car transformations))))
+                   (let ((count 0) reasons)
+                     (dolist (transformation transformations)
+                       (when (and (listp transformation)
+                                  (equal (plist-get transformation :type) (nth 1 kind)))
+                         (cl-incf count)
+                         (let ((reason (plist-get transformation :reason)))
+                           (when (stringp reason)
+                             (push reason reasons)))))
+                     (when (> count 0)
+                       (list kind count (delete-dups (nreverse reasons)))))))))))
+
+(defun pimacs--track-reasoning-drop (message)
+  (let ((previous pimacs--previous-reasoning-drop)
+        (dropped (pimacs--dropped-reasoning message)))
+    (setq pimacs--previous-reasoning-drop dropped)
+    (when (and pimacs-show-reasoning-drop-warnings dropped
+               (not (member (plist-get message :stopReason) '("error" "aborted"))))
+      (pcase-let ((`((,_ ,_ ,provider ,singular ,plural) ,count ,reasons) dropped))
+        ;; Providers re-report old drops when the next request replays the same blocks.
+        (unless (and (equal (car previous) (car dropped)) (<= count (cadr previous)))
+          (format "%s dropped %d %s%s (details in session)"
+                  provider count (if (= count 1) singular plural)
+                  (if reasons (concat ": " (string-join reasons ", ")) "")))))))
+
 (defun pimacs--handle-message-end (event)
   (let* ((message (plist-get event :message))
          (error-message (pimacs--json-get message :errorMessage))
@@ -1256,6 +1306,8 @@ not already inside the editable input."
            (setq index (1+ index))))
        ;; Cleanup tracking state
        (clrhash pimacs--content-sections)
+       (when-let* ((warning (pimacs--track-reasoning-drop message)))
+         (pimacs--notify warning "warning"))
        (when-let* ((warning (pimacs--cache-track-message message pimacs--header-line-state)))
          (pimacs--notify warning "warning")))
       ("user"
@@ -2773,7 +2825,8 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
 
 (defun pimacs--clear-sections ()
   (pimacs--history-render-reset)
-  (setq pimacs--last-message-time nil)
+  (setq pimacs--last-message-time nil
+        pimacs--previous-reasoning-drop nil)
   (pimacs--cache-reset)
   (dolist (child (copy-sequence (pimacs-section-children pimacs-section--root-section)))
     (pimacs-section--delete-section child))
@@ -2964,14 +3017,21 @@ With a prefix argument, or non-nil SCOPE, search across all projects."
 
 (defun pimacs--render-session-history (entries &optional limit)
   (pimacs--history-render-reset)
-  ;; Seed from received messages, independently of lazy history rendering.
-  (setq pimacs--last-message-time
-        (cl-loop for entry in (reverse entries)
-                 when (member (plist-get entry :type) '("message" "custom_message"))
-                 thereis (or (pimacs--parse-section-timestamp
-                              (pimacs--json-get (plist-get entry :message) :timestamp))
-                             (pimacs--parse-section-timestamp
-                              (pimacs--json-get entry :timestamp)))))
+  ;; Seed live tracking from the branch, independently of lazy history rendering.
+  (let ((newest-first (reverse entries)))
+    (setq pimacs--last-message-time
+          (cl-loop for entry in newest-first
+                   when (member (plist-get entry :type) '("message" "custom_message"))
+                   thereis (or (pimacs--parse-section-timestamp
+                                (pimacs--json-get (plist-get entry :message) :timestamp))
+                               (pimacs--parse-section-timestamp
+                                (pimacs--json-get entry :timestamp))))
+          pimacs--previous-reasoning-drop
+          (cl-loop for entry in newest-first
+                   for message = (plist-get entry :message)
+                   when (and (equal (plist-get entry :type) "message")
+                             (equal (pimacs--message-role message) "assistant"))
+                   return (pimacs--dropped-reasoning message))))
   (let* ((visible (pimacs--history-limit-entries entries limit))
          (omitted (- (length entries) (length visible)))
          (chunks (pimacs--history-split-entries visible))
